@@ -28,6 +28,7 @@ INSTALL_FILE_DICT = {
     "config/zsh/.zshrc": ".zshrc",
     "config/.vimrc": ".vimrc",
     "config/.editorconfig": ".editorconfig",
+    "config/homebrew/brew.env": ".homebrew/brew.env",
 }
 # Convert INSTALL_FILE_DICT to be absolute paths
 # Keys are assumed are relative to current directory, values are assumed to be in HOME
@@ -101,6 +102,8 @@ def __create_symlink(source: str, destination: str):
         return
 
     try:
+        # Some destinations live in a folder that may not exist yet (~/.homebrew).
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
         os.symlink(source, destination)
         _print_done(f"Symlink {destination} -> {source} created")
     except OSError as err:

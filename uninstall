@@ -21,6 +21,7 @@ SYMLINKS_TO_UNLINK = [
     os.path.join(HOME_DIR, ".p10k.zsh"),
     os.path.join(HOME_DIR, ".zshenv"),
     os.path.join(HOME_DIR, ".zshrc"),
+    os.path.join(HOME_DIR, ".homebrew", "brew.env"),
     os.path.join(HOME_DIR, "bin")
 ]
 
