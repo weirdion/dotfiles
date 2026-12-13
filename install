@@ -21,6 +21,7 @@ from setup_common import (  # noqa: E402
     P10K_LINK,
     P10K_STYLES,
     REPO,
+    SCRIPTS,
     SOURCED,
     ZSH_DIR,
     back_up,
@@ -106,6 +107,33 @@ def create_link(source: Path, destination: Path, replace: bool = False) -> None:
         report_problem(f"Failed to link {destination} to {source}: {err}")
 
 
+def link_scripts() -> None:
+    """Link each script into ~/bin, and remove the links to scripts that are gone."""
+    folder = HOME / "bin"
+    if folder.is_symlink() and (points_into_repo(folder) or not folder.exists()):
+        print_info(f"Replacing the old link {folder} with a folder")
+        folder.unlink()
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        report_problem(f"{folder} is not a local folder. Not changed, scripts not linked.")
+        return
+    folder.mkdir(exist_ok=True)
+
+    for script in sorted(SCRIPTS.iterdir()):
+        if not script.is_file() or script.name.startswith("."):
+            continue
+        link = folder / script.name
+        if link.exists() and not (link.is_symlink() and points_into_repo(link)):
+            # No backup here: to replace a command without asking could break what calls it.
+            report_problem(f"{link} is not from this repo. Not changed.")
+            continue
+        create_link(script, link)
+
+    for link in folder.iterdir():
+        if link.is_symlink() and not link.exists() and points_into_repo(link, SCRIPTS):
+            link.unlink()
+            print_done(f"{link} removed, its script is gone.")
+
+
 def source_from(source: str, destination: Path) -> None:
     """
     Make destination a local file that loads the repo's file. Every other line in it stays, in
@@ -178,6 +206,7 @@ def do_setup_zsh() -> None:
 def do_symlinks() -> None:
     for name, source in SOURCED.items():
         source_from(source, HOME / name)
+    link_scripts()
     for name, source in LINKS.items():
         create_link(REPO / source, HOME / name)
 

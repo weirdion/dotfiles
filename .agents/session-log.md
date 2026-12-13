@@ -8,8 +8,8 @@ entry wrong, mark it superseded and keep it.
 ## 2026-12-13 (later): Local rc files built
 
 - **Step 3 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done in the repo,**
-  tested in Docker and on macOS (28 tests). One known bug is left: `setopt monitor` (backlog).
-- **The operator's machine is not migrated.** Its rc files are still links, and the Kiro and
+  tested in Docker and on macOS (32 tests). It includes `~/bin` as a local folder. One known bug is left: `setopt monitor` (backlog).
+- **The operator's machine is not migrated.** Its rc files and `~/bin` are still links, and the Kiro and
   Antigravity lines are still uncommitted. Do not run `install` there before step 4.
 - `grep` has color again on macOS.
 - **Not yet verified:** the CI step on GitHub.

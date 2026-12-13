@@ -16,6 +16,7 @@ from setup_common import (  # noqa: E402
     HOME,
     LINKS,
     P10K_LINK,
+    SCRIPTS,
     SOURCED,
     ZSH_DIR,
     backups,
@@ -85,6 +86,26 @@ def remove_link(link: Path) -> None:
         report_problem(f"Failed to remove {link}: {err}")
 
 
+def remove_scripts() -> None:
+    """Remove our links from ~/bin. If nothing else is in it, remove the folder."""
+    folder = HOME / "bin"
+    if folder.is_symlink() or not folder.is_dir():
+        remove_link(folder)  # A machine that was set up when ~/bin was one link.
+        return
+    try:
+        for link in list(folder.iterdir()):
+            if link.is_symlink() and points_into_repo(link, SCRIPTS):
+                link.unlink()
+        if any(folder.iterdir()):
+            print_done(f"The scripts are removed from {folder}. Its other files are kept.")
+        else:
+            folder.rmdir()
+            print_done(f"{folder} removed.")
+            restore_backup(folder)
+    except OSError as err:
+        report_problem(f"Failed to clean up {folder}: {err}")
+
+
 def clean_up_git() -> None:
     """Remove only the include. The file also holds the identity and settings of other tools."""
     gitconfig_file = HOME / ".gitconfig"
@@ -108,6 +129,7 @@ def main() -> int:
     print_title("\nCleaning up rc files and symlinks")
     for name, source in SOURCED.items():
         remove_source_line(source, HOME / name)
+    remove_scripts()
     for name in [*LINKS, P10K_LINK]:
         remove_link(HOME / name)
 

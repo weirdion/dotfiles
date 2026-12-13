@@ -19,15 +19,16 @@ damage or lose files, and nothing tests it.
    `install`.
 3. **Local rc files. Done.** `install` adds one line to `~/.zshrc`, `~/.zshenv` and `~/.bashrc`, and
    keeps the rest. The rules are in `source_from` in `install` and `write_lines` in `setup_common.py`.
-   The repo can now be in any folder.
+   The repo can now be in any folder. `~/bin` is a local folder with a link to each script
+   (`link_scripts` in `install`).
 4. **The operator's machine, with the operator present.** Show the plan and get a yes first. Back up
    the links and the uncommitted rc lines, and write down the rollback commands. Keep one working
    terminal open until new zsh and bash shells start cleanly. The Kiro and Antigravity lines move to
    the local files.
    - `install` does not copy those lines, because it cannot tell them from the operator's own edits.
      Put them in the local files first, then remove them from the repo's files.
-   - Ask whether to drop the `~/bin` link. The repo's `bin/` is already on `PATH` in interactive
-     shells, and an app that writes to `~/bin` writes into this repo.
+   - `~/bin` changes from a link to a local folder with a link to each script, the untracked ones
+     included.
 
 ## Limits
 

@@ -250,6 +250,30 @@ class NewMachine(InstallTest):
             self.assertEqual((self.home / ".zshrc").read_text().count("source"), 1)
             self.assert_shells_work()
 
+    def test_own_programs_in_bin_are_kept(self) -> None:
+        folder = self.home / "bin"
+        folder.mkdir()
+        (folder / "mine").write_text("mine\n")
+        (folder / "getVideo").write_text("also mine\n")
+        with self.assertRaisesRegex(
+            AssertionError, r"(?s)exited 1.*getVideo is not from this repo"
+        ):
+            self.machine.install("--symlinks", answers="1\n")
+        self.assertEqual((folder / "mine").read_text(), "mine\n")
+        self.assertEqual((folder / "getVideo").read_text(), "also mine\n")
+        self.assertTrue((folder / "repoUpsert").samefile(self.repo / "bin/repoUpsert"))
+
+        self.machine.uninstall()
+        self.assertEqual({path.name for path in folder.iterdir()}, {"mine", "getVideo"})
+
+    def test_bin_link_to_something_else_is_kept(self) -> None:
+        (self.home / "other").mkdir()
+        (self.home / "bin").symlink_to(self.home / "other")
+        with self.assertRaisesRegex(AssertionError, r"(?s)exited 1.*not a local folder"):
+            self.machine.install("--symlinks", answers="1\n")
+        self.assertTrue((self.home / "bin").is_symlink())
+        self.assertEqual(list((self.home / "other").iterdir()), [])
+
 
 class Signing(InstallTest):
     """GPG is optional. Commits must work with and without it."""
@@ -339,6 +363,28 @@ class ExistingMachine(InstallTest):
         self.machine.install("--symlinks", answers="n\n")
         self.assertTrue(link.exists(), ".vimrc is still a dead link")
 
+    def test_bin_becomes_a_local_folder(self) -> None:
+        before = snapshot(self.repo)
+        self.machine.install("--symlinks", answers="n\n")
+        folder = self.home / "bin"
+        self.assertFalse(folder.is_symlink())
+        scripts = {path.name for path in (self.repo / "bin").iterdir()}
+        self.assertEqual({path.name for path in folder.iterdir()}, scripts)
+        self.assertIn("usage", self.machine.run(str(folder / "repoUpsert"), "--help"))
+
+        (folder / "new-program").write_text("from an app\n")
+        self.assertEqual(snapshot(self.repo), before)
+
+    def test_links_follow_the_scripts(self) -> None:
+        self.machine.install("--symlinks", answers="n\n")
+        folder = self.home / "bin"
+        (folder / "dead").symlink_to(self.home / "not-ours")
+        (self.repo / "bin/getVideo").rename(self.repo / "bin/fetchVideo")
+        self.machine.install("--symlinks", answers="n\n")
+        self.assertFalse(os.path.lexists(folder / "getVideo"))
+        self.assertTrue((folder / "fetchVideo").exists())
+        self.assertTrue((folder / "dead").is_symlink(), "a link that is not ours was removed")
+
     def test_app_lines_stay_out_of_the_repo(self) -> None:
         self.machine.install("--symlinks", answers="n\n")
         before = snapshot(self.repo)
@@ -360,7 +406,7 @@ class Uninstall(InstallTest):
     def test_local_rc_files_are_removed(self) -> None:
         self.machine.install("--symlinks", answers="1\n")
         self.machine.uninstall()
-        for name in RC_FILES:
+        for name in (*RC_FILES, "bin"):
             self.assertFalse(os.path.lexists(self.home / name), f"{name} is still there")
 
     def test_app_lines_are_kept(self) -> None:

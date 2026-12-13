@@ -44,7 +44,7 @@ The installer will:
 - Back up your existing configs (adds `.backup` suffix, and never replaces an older backup)
 - Install Oh My Zsh and plugins
 - Add one line to `~/.zshrc`, `~/.zshenv` and `~/.bashrc` that loads the file from this repo, and keep the rest of each file
-- Set up symlinks for the other dotfiles
+- Set up symlinks for the other dotfiles, and one for each script in `~/bin`
 - Configure Git (it'll ask for your email)
 - Set up GPG signing if you have it
 
@@ -102,7 +102,7 @@ This removes the symlinks, the line in your rc files and oh-my-zsh, and restores
 - Settings for one machine, and the lines that app installers add, go in the local `~/.zshrc`, `~/.zshenv` or `~/.bashrc`. They stay out of this repo
 - Add work stuff to `config/shell_work/` (git ignored)
 - Platform-specific aliases go in `config/shell_common/darwin.aliases.sh` or `linux.aliases.sh`
-- Toss new scripts in `bin/` (included in path)
+- Toss new scripts in `bin/` (included in path), then run `./install --symlinks` to link them into `~/bin`
 
 ## Requirements
 

@@ -24,11 +24,13 @@ SOURCED = {
 }
 # The same, for files that only the operator changes. These are links.
 LINKS = {
-    "bin": "bin",
     ".vimrc": "config/.vimrc",
     ".editorconfig": "config/.editorconfig",
     ".homebrew/brew.env": "config/homebrew/brew.env",
 }
+# ~/bin is a local folder with a link to each script in here. A link to the whole folder would put
+# every program that an app installs in ~/bin into this repo.
+SCRIPTS = REPO / "bin"
 # The operator picks one of these, so it is not in LINKS.
 P10K_LINK = ".p10k.zsh"
 P10K_STYLES = {"lean": "config/zsh/.p10k-lean.zsh", "pretty": "config/zsh/.p10k-pretty.zsh"}
@@ -76,10 +78,10 @@ def finish() -> int:
     return 0
 
 
-def points_into_repo(link: Path) -> bool:
+def points_into_repo(link: Path, folder: Path = REPO) -> bool:
     """True if a link leads into this repo, also when the file it names is gone."""
     target = Path(os.path.realpath(link))
-    return target == REPO or REPO in target.parents
+    return target == folder or folder in target.parents
 
 
 def backups(path: Path) -> list[Path]:

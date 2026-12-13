@@ -18,6 +18,18 @@ the drift that the manifest was for, without needing a newer Python than the one
 
 **Revisit if:** many more apps are added, or Windows is.
 
+## 2026-12-13: `~/bin` is a local folder with a link to each script
+
+**Decision:** `install` links each script in `bin/` into a local `~/bin`, and removes the links to
+scripts that are gone. If `~/bin` has its own program with the same name, `install` keeps it and
+reports it. The repo's `bin/` also stays on `PATH`. The operator proposed this.
+
+**Why:** through a link to the whole folder, every program that an app installs in `~/bin` landed in
+this public repo. Dropping `~/bin` would break anything that calls a script by that path.
+
+**Cost:** a new script is in `~/bin` only after the next `install --symlinks`. `PATH` covers the gap in
+interactive shells.
+
 ## 2026-12-13: The rc files are local and load the repo's files
 
 **Decision:** `~/.zshrc`, `~/.zshenv` and `~/.bashrc` are local files with one line from `install`. The
