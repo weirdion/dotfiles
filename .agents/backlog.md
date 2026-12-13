@@ -10,14 +10,10 @@ The installer work is in the
 
 ## Next: hygiene and fixes
 
-- **`repoUpsert` can leave a repo pushing to one forge.** If a remote has no explicit
-  `pushurl`, `git remote get-url --push --all` returns the fetch URL. `get_push_urls` reads that as
-  "already set", so only the other forge is added. On a new
-  remote that fetches from GitLab, GitHub becomes the only push target. Read
-  `git config --get-all remote.<r>.pushurl` instead. Test with local bare remotes: no pushurl,
-  already configured, and a second run.
-  In the same change, consider the order: this repo's `origin` lists GitHub before GitLab, so a
-  push reaches the mirror before the primary. If GitLab then refuses it, the mirror is ahead.
+- **A push that GitLab refuses still reaches GitHub.** Git pushes to every push URL, also after one
+  fails, in any order. So the mirror can get ahead of the primary. A push mirror on GitLab would
+  prevent it, because then only GitLab writes to GitHub. The operator decides whether that is worth
+  a GitHub credential stored on GitLab.
 - **Commit the untracked `bin/` scripts**, each after a check for home paths and secrets,
   and list them in the README.
   - `ariaGet` and `convertToWebP` fail `black --check`, so CI would fail.

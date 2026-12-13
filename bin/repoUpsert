@@ -224,8 +224,10 @@ def ensure_gitlab_repo(
 
 
 def get_push_urls(repo_path: Path, remote: str) -> List[str]:
+    # Not "git remote get-url --push": without a pushurl it returns the fetch URL. The first
+    # pushurl that is added then replaces that fallback, and the fetch host gets no more pushes.
     result = run_command(
-        ["git", "remote", "get-url", "--push", "--all", remote],
+        ["git", "config", "--get-all", f"remote.{remote}.pushurl"],
         cwd=repo_path,
         check=False,
     )
@@ -289,18 +291,11 @@ def ensure_remote_configuration(
             run_command(["git", "remote", "set-url", remote, fetch_url], cwd=repo_path)
 
     existing_push_urls = get_push_urls(repo_path, remote)
-    if github_url not in existing_push_urls:
-        print(f"Ensuring GitHub push URL is set for remote '{remote}'.")
-        run_command(
-            ["git", "remote", "set-url", "--add", "--push", remote, github_url],
-            cwd=repo_path,
-        )
-    if gitlab_url not in existing_push_urls:
-        print(f"Ensuring GitLab push URL is set for remote '{remote}'.")
-        run_command(
-            ["git", "remote", "set-url", "--add", "--push", remote, gitlab_url],
-            cwd=repo_path,
-        )
+    # The fetch host is the primary, so it comes first.
+    for url in sorted((github_url, gitlab_url), key=lambda url: url != fetch_url):
+        if url not in existing_push_urls:
+            print(f"Adding push URL {url} to remote '{remote}'.")
+            run_command(["git", "remote", "set-url", "--add", "--push", remote, url], cwd=repo_path)
 
 
 def main() -> None:

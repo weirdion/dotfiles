@@ -5,6 +5,16 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): Merged, `repoUpsert` fixed
+
+- The safe-installs work is on `main` on both forges, and CI passed there.
+- `repoUpsert` read the fetch URL as a push URL, so a new project pushed only to GitHub. Fixed on
+  the branch `fix/repo-upsert`, with tests that use fake forges. CI runs them.
+- **Corrected:** the backlog said that a push to GitLab first would keep GitHub from getting ahead.
+  A test showed that git goes on to GitHub after GitLab refuses. The backlog has the real options.
+- **Waiting for the operator:** approval to push this branch, and to close GitHub issues 1, 2 and 4.
+- **Next:** the untracked `bin/` scripts (backlog).
+
 ## 2026-12-13 (later): Reviewed before the first push
 
 - The review read every commit as a stranger would: no secrets, home paths or private names. It found
