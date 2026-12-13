@@ -12,12 +12,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parent.parent
 EMAIL = "tester@example.com"
 TOOL_PATH = f"{Path(sys.executable).parent}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+HAS_GPG = shutil.which("gpg", path=TOOL_PATH) is not None
 
 # What install created before 2026-12-13. Existing machines look like this, so this list stays as it
 # is when install changes.
@@ -68,7 +70,8 @@ class Machine:
 
     def close(self) -> None:
         # The shell files start a GPG agent for this home.
-        subprocess.run(["gpgconf", "--kill", "all"], env=self.env, capture_output=True)
+        if HAS_GPG:
+            subprocess.run(["gpgconf", "--kill", "all"], env=self.env, capture_output=True)
         shutil.rmtree(self.home, ignore_errors=True)
 
     def run(self, *command: str, answers: str = "", cwd: Path | None = None) -> str:
@@ -84,7 +87,7 @@ class Machine:
             timeout=300,
         )
         if result.returncode != 0:
-            raise AssertionError(f"{command} exited {result.returncode}:\n{result.stdout}")
+            raise AssertionError(f"{command} exited {result.returncode}: {result.stdout}")
         return result.stdout
 
     def install(self, *flags: str, answers: str = "", cwd: Path | None = None) -> str:
@@ -176,7 +179,6 @@ class NewMachine(InstallTest):
         self.machine.install("--symlinks", answers="1\n")
         self.assertEqual((self.home / ".vimrc.backup").read_text(), "mine\n")
 
-    @unittest.expectedFailure
     def test_older_backup_is_kept(self) -> None:
         (self.home / ".vimrc.backup").write_text("first\n")
         (self.home / ".vimrc").write_text("second\n")
@@ -184,18 +186,73 @@ class NewMachine(InstallTest):
         contents = {path.read_text() for path in self.home.glob(".vimrc.backup*")}
         self.assertEqual(contents, {"first\n", "second\n"})
 
-    @unittest.expectedFailure
-    def test_gpg_settings_are_backed_up(self) -> None:
-        folder = self.home / ".gnupg"
-        folder.mkdir(mode=0o700)
-        (folder / "gpg.conf").write_text("# mine\n")
-        self.machine.install("--gpg")
-        self.assertIn("# mine\n", {path.read_text() for path in folder.glob("gpg.conf*")})
-
-    @unittest.expectedFailure
     def test_install_from_another_folder(self) -> None:
         self.machine.install("--symlinks", answers="1\n", cwd=self.home)
         self.assertTrue((self.home / ".zshrc").exists(), ".zshrc is a dead link")
+
+    def test_link_to_something_else_is_reported_and_kept(self) -> None:
+        (self.home / "other").write_text("mine\n")
+        (self.home / ".vimrc").symlink_to(self.home / "other")
+        with self.assertRaisesRegex(AssertionError, r"(?s)exited 1.*outside this repo"):
+            self.machine.install("--symlinks", answers="1\n")
+        self.assertEqual((self.home / ".vimrc").read_text(), "mine\n")
+        self.assertTrue((self.home / ".zshrc").exists(), "one problem stopped the other links")
+
+
+class Signing(InstallTest):
+    """GPG is optional. Commits must work with and without it."""
+
+    def install_git(self) -> str:
+        return self.machine.install("--gpg", "--git", answers=f"{EMAIL}\n")
+
+    def create_key(self, expires: str) -> None:
+        (self.home / ".gnupg").mkdir(mode=0o700, exist_ok=True)
+        options = ["--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
+        self.machine.run("gpg", *options, "--quick-generate-key", EMAIL, "default", "sign", expires)
+
+    def commit(self) -> str:
+        """Make a commit and return its signature state: G is good, N is none."""
+        project = self.home / "project"
+        self.machine.run("git", "init", str(project))
+        self.machine.run("git", "commit", "--allow-empty", "-m", "test", cwd=project)
+        return self.machine.run("git", "log", "-1", "--format=%G?", cwd=project).strip()[-1]
+
+    @unittest.skipIf(HAS_GPG, "needs a machine without GPG")
+    def test_without_gpg(self) -> None:
+        output = self.install_git()
+        self.assertIn("GPG is not installed", output)
+        self.assertIn("commits will not be signed", output)
+        self.assertFalse((self.home / ".gnupg").exists())
+        self.assertEqual(self.commit(), "N")
+
+    @unittest.skipUnless(HAS_GPG, "needs GPG")
+    def test_without_a_key(self) -> None:
+        self.assertIn("commits will not be signed", self.install_git())
+        self.assertEqual(self.commit(), "N")
+
+    @unittest.skipUnless(HAS_GPG, "needs GPG")
+    def test_with_an_expired_key(self) -> None:
+        self.create_key("seconds=1")
+        time.sleep(2)
+        self.assertIn("commits will not be signed", self.install_git())
+        self.assertEqual(self.commit(), "N")
+
+    @unittest.skipUnless(HAS_GPG, "needs GPG")
+    def test_with_a_key(self) -> None:
+        self.create_key("never")
+        self.assertIn("commits will be signed", self.install_git())
+        self.assertIn(self.commit(), {"G", "U"})
+
+    @unittest.skipUnless(HAS_GPG, "needs GPG")
+    def test_own_gpg_settings_are_kept(self) -> None:
+        folder = self.home / ".gnupg"
+        folder.mkdir(mode=0o700)
+        (folder / "gpg.conf").write_text("# mine\n")
+        (folder / "gpg-agent.conf").write_text("pinentry-program /my/pinentry\n")
+        self.machine.install("--gpg")
+        self.machine.install("--gpg")
+        self.assertEqual((folder / "gpg.conf").read_text(), "# mine\nuse-agent\n")
+        self.assertEqual((folder / "gpg-agent.conf").read_text(), "pinentry-program /my/pinentry\n")
 
 
 class ExistingMachine(InstallTest):
@@ -215,7 +272,6 @@ class ExistingMachine(InstallTest):
         self.assertEqual(snapshot(self.repo), before, "the install changed the repo")
         self.assertEqual(list(self.home.glob(".*.backup*")), [])
 
-    @unittest.expectedFailure
     def test_dead_link_is_repaired(self) -> None:
         link = self.home / ".vimrc"
         link.unlink()
@@ -238,28 +294,29 @@ class Uninstall(InstallTest):
         self.machine.set_up_like_before()
         before = snapshot(self.repo)
         self.machine.uninstall()
-        for name in set(EXISTING_LINKS) - {".editorconfig"}:
+        for name in EXISTING_LINKS:
             self.assertFalse(os.path.lexists(self.home / name), f"{name} is still there")
         self.assertEqual(snapshot(self.repo), before)
 
-    @unittest.expectedFailure
-    def test_editorconfig_link_is_removed(self) -> None:
-        self.machine.set_up_like_before()
+    def test_links_to_something_else_are_kept(self) -> None:
+        (self.home / "other").write_text("mine\n")
+        (self.home / ".vimrc").symlink_to(self.home / "other")
         self.machine.uninstall()
-        self.assertFalse(os.path.lexists(self.home / ".editorconfig"))
+        self.assertEqual((self.home / ".vimrc").read_text(), "mine\n")
 
-    @unittest.expectedFailure
     def test_backups_are_restored(self) -> None:
         (self.home / ".vimrc").write_text("mine\n")
         self.machine.install("--symlinks", answers="1\n")
         self.machine.uninstall()
         self.assertEqual((self.home / ".vimrc").read_text(), "mine\n")
 
-    @unittest.expectedFailure
     def test_other_git_settings_are_kept(self) -> None:
         self.machine.set_up_like_before()
         self.machine.uninstall()
-        self.assertIn("kept = yes", (self.home / ".gitconfig").read_text())
+        gitconfig = (self.home / ".gitconfig").read_text()
+        self.assertIn("kept = yes", gitconfig)
+        self.assertIn(EMAIL, gitconfig)
+        self.assertNotIn("gitconfig.aliases", gitconfig)
 
 
 class ShellFiles(InstallTest):

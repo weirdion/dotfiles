@@ -1,143 +1,93 @@
 #!/usr/bin/env python3
 
+from __future__ import annotations
+
 import os
 import shutil
 import sys
+from pathlib import Path
+from subprocess import run
+
+# Keep the repo clean: no __pycache__ for the shared module.
+sys.dont_write_bytecode = True
+
+from setup_common import (  # noqa: E402
+    GIT_ALIASES,
+    HOME,
+    LINKS,
+    P10K_LINK,
+    ZSH_DIR,
+    backups,
+    finish,
+    points_into_repo,
+    print_done,
+    print_info,
+    print_title,
+    print_warning,
+    report_problem,
+)
 
 
-HOME_DIR = os.environ["HOME"]
-ZSH_DIR = os.path.join(HOME_DIR, ".oh-my-zsh")
+def remove_link(link: Path) -> None:
+    """Remove a link into this repo, and put back what install moved aside for it."""
+    if not os.path.lexists(link):
+        print_info(f"{link} does not exist, skipping.")
+        return
+    if not link.is_symlink() or not points_into_repo(link):
+        print_warning(f"{link} does not link to this repo. Not changed.")
+        return
 
-COLOR_BLUE = "\033[94m"
-COLOR_RED = "\033[31m"
-COLOR_GREEN = "\033[32m"
-COLOR_YELLOW = "\033[93m"
-COLOR_NONE = "\033[00m"
-ICON_CHECK_MARK = "\U00002705"
-
-SYMLINKS_TO_UNLINK = [
-    os.path.join(HOME_DIR, ".bashrc"),
-    os.path.join(HOME_DIR, ".vimrc"),
-    os.path.join(HOME_DIR, ".p10k.zsh"),
-    os.path.join(HOME_DIR, ".zshenv"),
-    os.path.join(HOME_DIR, ".zshrc"),
-    os.path.join(HOME_DIR, ".homebrew", "brew.env"),
-    os.path.join(HOME_DIR, "bin")
-]
-
-FILES_TO_DELETE = [
-    os.path.join(HOME_DIR, ".gitconfig")
-]
-
-DIRECTORIES_TO_DELETE = [
-    os.path.join(HOME_DIR, ".oh-my-zsh")
-]
+    try:
+        link.unlink()
+        print_done(f"Symlink {link} removed.")
+        # The newest backup is what was there before the last install. Older installers also
+        # backed up their own links, and those are not the operator's files.
+        originals = [
+            path for path in backups(link) if not (path.is_symlink() and points_into_repo(path))
+        ]
+        if originals:
+            originals[-1].rename(link)
+            print_done(f"{originals[-1]} restored to {link}")
+    except OSError as err:
+        report_problem(f"Failed to remove {link}: {err}")
 
 
-def __print_colored(message: str, color: str):
-    """
-    Function that simply prints the message but in a specific color provided by the param.
-    :param message: the message to be printed
-    :param color: the color to use for the message
-    """
-    print(f"{color}{message}{COLOR_NONE}")
+def clean_up_git() -> None:
+    """Remove only the include. The file also holds the identity and settings of other tools."""
+    gitconfig_file = HOME / ".gitconfig"
+    if not gitconfig_file.exists():
+        print_info(f"{gitconfig_file} does not exist, skipping.")
+        return
+    command = ["git", "config", "--global", "--fixed-value"]
+    result = run(
+        [*command, "--unset-all", "include.path", str(GIT_ALIASES)], capture_output=True, text=True
+    )
+    if result.returncode == 0:
+        print_done(f"The git aliases are removed from {gitconfig_file}.")
+    elif result.returncode != 5:  # 5: the setting is not there.
+        report_problem(f"Failed to change {gitconfig_file}: {result.stderr.strip()}")
+    print_info(f"The other settings in {gitconfig_file} are kept.")
+    for backup in backups(gitconfig_file):
+        print_info(f"An earlier version is in {backup}")
 
 
-def _print_info(message):
-    """
-    Function that prints a message with INFO colors (NONE).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_NONE)
+def main() -> int:
+    print_title("\nCleaning up symlinks")
+    for name in [*LINKS, P10K_LINK]:
+        remove_link(HOME / name)
 
+    print_title("\nCleaning up git")
+    clean_up_git()
 
-def _print_title(message):
-    """
-    Function that prints a message with TITLE colors (BLUE).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_BLUE)
-
-
-def _print_done(message):
-    """
-    Function that prints a message with DONE colors (GREEN).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_GREEN)
-
-
-def _print_warning(message):
-    """
-    Function that prints a message with WARNING colors (YELLOW).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_YELLOW)
-
-
-def _print_error(message):
-    """
-    Function that prints a message with ERROR colors (RED).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_RED)
-
-
-def __remove_symlink(link: str):
-    """
-    Function that removes the symlink
-    :param link: Link path to unlink.
-    """
-    if os.path.islink(link):
-        try:
-            os.unlink(link)
-            _print_done(f"Symlink {link} unlinked.")
-        except OSError as err:
-            _print_error(f"Failed to unlink {link}. Reason: {err}")
+    print_title("\nCleaning up oh-my-zsh")
+    if ZSH_DIR.is_dir():
+        shutil.rmtree(ZSH_DIR)
+        print_done(f"Directory {ZSH_DIR} removed.")
     else:
-        _print_warning(f"{link} is not a symlink.")
+        print_info(f"{ZSH_DIR} does not exist, skipping.")
 
-
-def cleanup_symlinks():
-    """
-    Function that cleans up the symlinks.
-    """
-    for link in SYMLINKS_TO_UNLINK:
-        __remove_symlink(link)
-
-
-def cleanup_files_and_dir():
-    """
-    Function that cleans up files and directories
-    """
-    for f in FILES_TO_DELETE:
-        if os.path.isfile(f):
-            os.remove(f)
-            _print_done(f"File {f} removed.")
-        else:
-            _print_warning(f"File {f} does not exist.")
-
-    for d in DIRECTORIES_TO_DELETE:
-        if os.path.isdir(d):
-            shutil.rmtree(d)
-            _print_done(f"Directory {d} removed.")
-        else:
-            _print_warning(f"Directory {d} does not exist.")
-
-
-def main():
-    """
-    Function that does all the orchestration between functions.
-    TODO: Configure this into a menu, with auto option to go through expected flow.
-    """
-    _print_title("\nCLeaning up symlinks")
-    cleanup_symlinks()
-
-    _print_title("\nCLeaning up files and directories")
-    cleanup_files_and_dir()
-
-    _print_info(f"\nAll done! {ICON_CHECK_MARK}")
+    return finish()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

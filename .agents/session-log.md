@@ -5,6 +5,17 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): Installer fixed
+
+- **Step 2 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done.** The Docker
+  test now runs on a machine with GPG and on one without it. 21 tests, also run on macOS. Two known
+  bugs are left: `setopt monitor` (backlog) and the rc links (step 3).
+- **Changed for the operator:** a first terminal on macOS now gets the macOS aliases, so `md5sum` is
+  `md5` and `grep` has no color. `PATH` is the same as before.
+- **Not yet verified:** the CI step on GitHub. `install` has not been run on the live home folder.
+- **Waiting for the operator:** approval to push, and to close GitHub issues 1, 2 and 4.
+- **Next:** step 3, local rc files.
+
 ## 2026-12-13 (later): Plan replaced, install test added
 
 - **Plan:** the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) replaces "reorganize by

@@ -26,6 +26,7 @@ dotfiles/
 │   └── .editorconfig      # editorconfig for IDEs to pick up globally
 ├── test/                  # Linting scripts
 ├── install                # Python installer script
+├── setup_common.py        # What install and uninstall share, such as the list of links
 └── uninstall              # Clean removal
 ```
 
@@ -40,7 +41,7 @@ cd ~/workspace/dotfiles
 ```
 
 The installer will:
-- Back up your existing configs (adds `.backup` suffix)
+- Back up your existing configs (adds `.backup` suffix, and never replaces an older backup)
 - Install Oh My Zsh and plugins
 - Set up symlinks for all the dotfiles
 - Configure Git (it'll ask for your email)
@@ -93,7 +94,7 @@ If you want to undo everything:
 ./uninstall
 ```
 
-This removes symlinks and restores your original files.
+This removes the symlinks and oh-my-zsh, and restores your original files from their newest backup. Your `~/.gitconfig` stays, without the aliases from this repo.
 
 ## Customization
 
@@ -105,6 +106,6 @@ This removes symlinks and restores your original files.
 
 - Python 3.13+ (for the installer)
 - Git
-- GPG (optional, for commit signing)
+- GPG (optional). Commits are signed only if you have a key for your git email
 
 That's about it. Feel free to fork and adapt for your own setup.

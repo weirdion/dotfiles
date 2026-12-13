@@ -18,6 +18,23 @@ the drift that the manifest was for, without needing a newer Python than the one
 
 **Revisit if:** many more apps are added, or Windows is.
 
+## 2026-12-13: GPG is optional, and signing needs a usable key
+
+**Decision:** `install` turns on `commit.gpgsign` only when it finds a key that can sign now. Without
+GPG, or with no key or an expired one, it says so and commits stay unsigned. It adds missing lines
+to the GPG files and never replaces them.
+
+**Why:** signing was turned on before the key was looked up. Without GPG the installer crashed, and
+every later commit on that machine failed.
+
+## 2026-12-13: `uninstall` keeps `~/.gitconfig`
+
+**Decision:** `uninstall` removes only the include of the repo's aliases. It removes a link only if
+it leads into this repo.
+
+**Why:** the file also holds the identity and the settings that other tools add, and nothing records
+which lines `install` wrote.
+
 ## 2026-12-13: Remove Amazon Q
 
 **Decision:** The Amazon Q shell blocks are removed and do not come back. Kiro CLI replaced it.

@@ -1,376 +1,270 @@
 #!/usr/bin/env python3
 
+from __future__ import annotations
+
 import argparse
 import os
-import pathlib
 import platform
+import shutil
+import sys
+from pathlib import Path
+from subprocess import run
 
-from subprocess import run, PIPE
+# Keep the repo clean: no __pycache__ for the shared module.
+sys.dont_write_bytecode = True
 
-COLOR_BLUE = "\033[94m"
-COLOR_RED = "\033[31m"
-COLOR_GREEN = "\033[32m"
-COLOR_YELLOW = "\033[93m"
-COLOR_NONE = "\033[00m"
-ICON_CHECK_MARK = "\U00002705"
+from setup_common import (  # noqa: E402
+    GIT_ALIASES,
+    HOME,
+    LINKS,
+    P10K_LINK,
+    P10K_STYLES,
+    REPO,
+    ZSH_DIR,
+    back_up,
+    finish,
+    points_into_repo,
+    print_done,
+    print_info,
+    print_title,
+    print_warning,
+    report_problem,
+)
 
-# Use environ instead of getenv since we want it to fail if var not found
-HOME_DIR = os.environ["HOME"]
-CURRENT_DIR = os.getcwd()
-ZSH_DIR = os.path.join(HOME_DIR, ".oh-my-zsh")
-ZSH_THEME_DIR = os.path.join(ZSH_DIR, "custom/themes")
-ZSH_PLUGIN_DIR = os.path.join(ZSH_DIR, "custom/plugins")
+ZSH_PLUGINS = [
+    "zsh-autosuggestions",
+    "zsh-completions",
+    "zsh-history-substring-search",
+    "zsh-syntax-highlighting",
+]
 
-    
-INSTALL_FILE_DICT = {
-    "config/bash/.bashrc": ".bashrc",
-    "config/zsh/.zshenv": ".zshenv",
-    "config/zsh/.zshrc": ".zshrc",
-    "config/.vimrc": ".vimrc",
-    "config/.editorconfig": ".editorconfig",
-    "config/homebrew/brew.env": ".homebrew/brew.env",
+GIT_SETTINGS = {
+    "user.name": "Ankit Patterson",
+    "http.sslVerify": "true",
+    "core.editor": "vim",
+    "init.defaultBranch": "main",
+    "column.ui": "auto",
+    "branch.sort": "-committerdate",
+    "tag.sort": "version:refname",
+    "help.autocorrect": "prompt",
+    "commit.verbose": "true",
+    "pull.rebase": "true",
+    "push.default": "simple",
+    "push.autoSetupRemote": "true",
+    "push.followTags": "true",
+    "fetch.prune": "true",
+    "fetch.pruneTags": "true",
+    "diff.algorithm": "histogram",
+    "diff.colorMoved": "zebra",
+    "diff.mnemonicPrefix": "true",
+    "diff.renames": "true",
+    "rerere.enabled": "true",
+    "rerere.autoupdate": "true",
+    "include.path": str(GIT_ALIASES),
 }
-# Convert INSTALL_FILE_DICT to be absolute paths
-# Keys are assumed are relative to current directory, values are assumed to be in HOME
-INSTALL_FILE_DICT = {os.path.join(CURRENT_DIR, s): os.path.join(HOME_DIR, d) for s, d in INSTALL_FILE_DICT.items()}
-
-INSTALL_DIR_DICT = {
-    "bin": "bin"
-}
-# Convert INSTALL_DIR_DICT to be absolute paths
-# Keys are assumed are relative to current directory, values are assumed to be in HOME
-INSTALL_DIR_DICT = {os.path.join(CURRENT_DIR, s): os.path.join(HOME_DIR, d) for s, d in INSTALL_DIR_DICT.items()}
 
 
-def __print_colored(message: str, color: str):
+def prompt_yes_no(question: str) -> bool:
+    while (answer := input(f"{question} (y/n): ").lower()) not in {"y", "yes", "n", "no"}:
+        print_warning("Invalid input.")
+    return answer[0] == "y"
+
+
+def create_link(source: Path, destination: Path, replace: bool = False) -> None:
     """
-    Function that simply prints the message but in a specific color provided by the param.
-    :param message: the message to be printed
-    :param color: the color to use for the message
+    Link destination to source. A real file or folder is backed up first. A link to something
+    outside this repo belongs to someone else, so it stays unless replace is set.
     """
-    print(f"{color}{message}{COLOR_NONE}")
-
-
-def _print_info(message):
-    """
-    Function that prints a message with INFO colors (NONE).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_NONE)
-
-
-def _print_title(message):
-    """
-    Function that prints a message with TITLE colors (BLUE).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_BLUE)
-
-
-def _print_done(message):
-    """
-    Function that prints a message with DONE colors (GREEN).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_GREEN)
-
-
-def _print_warning(message):
-    """
-    Function that prints a message with WARNING colors (YELLOW).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_YELLOW)
-
-
-def _print_error(message):
-    """
-    Function that prints a message with ERROR colors (RED).
-    :param message: the message to be printed
-    """
-    __print_colored(message, COLOR_RED)
-
-
-def __create_symlink(source: str, destination: str):
-    """
-    Function that creates a symlink from source to destination.
-    :param source: source file or directory that needs to be linked.
-    :param destination: destination file or directory where the link will be made.
-    """
-    if __is_destination_already_set(source, destination):
-        _print_info(f"Symlink {destination} -> {source} already exists, skipping.")
-        return
+    if destination.is_symlink():
+        if os.path.realpath(destination) == os.path.realpath(source):
+            print_info(f"Symlink {destination} -> {source} already exists, skipping.")
+            return
+        target = os.readlink(destination)
+        if points_into_repo(destination) or not destination.exists():
+            print_info(f"Replacing the old link {destination} -> {target}")
+            destination.unlink()
+        elif replace:
+            back_up(destination)
+        else:
+            report_problem(f"{destination} links to {target}, outside this repo. Not changed.")
+            return
+    elif destination.exists():
+        back_up(destination)
 
     try:
         # Some destinations live in a folder that may not exist yet (~/.homebrew).
-        os.makedirs(os.path.dirname(destination), exist_ok=True)
-        os.symlink(source, destination)
-        _print_done(f"Symlink {destination} -> {source} created")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.symlink_to(source)
+        print_done(f"Symlink {destination} -> {source} created")
     except OSError as err:
-        _print_error(f'Failed to create symlink from src: {source} dest: {destination}. Reason: {err}')
+        report_problem(f"Failed to link {destination} to {source}: {err}")
 
 
-def __prompt_user_yes_no(question: str) -> bool:
-    """
-    Function that prompts user the question from the argument for a Yes/No answer.
-    :param question: str, question the user will be prompted for.
-    :return: bool, True if user answers Yes, False otherwise.
-    """
-    while (answer := input(f"{question} (y/n): ").lower()) not in {"y", "yes", "n", "no"}:
-        _print_warning("Invalid input.")
+def clone(label: str, url: str, destination: Path) -> None:
+    if destination.is_dir():
+        print_info(f"{label} already exists, skipping.")
+        return
+    result = run(
+        ["git", "clone", url, "--depth", "5", "--single-branch", str(destination)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == 0:
+        print_done(f"{label} clone complete.")
+    else:
+        report_problem(f"{label} clone failed: {result.stderr.strip()}")
 
-    if answer[0] == "y":
-        return True
 
-    return False
+def do_setup_zsh() -> None:
+    """Clone oh-my-zsh, its plugins and the Powerlevel10k theme."""
+    clone("oh-my-zsh", "https://github.com/ohmyzsh/ohmyzsh.git", ZSH_DIR)
+    for plugin in ZSH_PLUGINS:
+        clone(
+            f"ZSH plugin {plugin}",
+            f"https://github.com/zsh-users/{plugin}.git",
+            ZSH_DIR / "custom/plugins" / plugin,
+        )
+    clone(
+        "ZSH theme powerlevel10k",
+        "https://github.com/romkatv/powerlevel10k.git",
+        ZSH_DIR / "custom/themes/powerlevel10k",
+    )
 
 
-def _execute(command: list):
-    """
-    Function that executes subprocess.run command and captures the output.
-    :param command: command in form of a list
-    :return bool, True if command succeded, false otherwise.
-    """
-    result = run(command, stdout=PIPE, stderr=PIPE)
-    
+def do_symlinks() -> None:
+    for name, source in LINKS.items():
+        create_link(REPO / source, HOME / name)
+
+    p10k_file = HOME / P10K_LINK
+    if p10k_file.exists() and not prompt_yes_no(
+        f"\nConfig {p10k_file} found, do you want to replace it?"
+    ):
+        print_info(f"Skipping {P10K_LINK}, file already exists and wasn't replaced.")
+        return
+
+    while (
+        answer := input("\nPowerlevel10k options,\n    1) lean\n    2) pretty\n(1/2): ")
+    ) not in {"1", "2"}:
+        print_warning("Invalid input.")
+    style = "lean" if answer == "1" else "pretty"
+    create_link(REPO / P10K_STYLES[style], p10k_file, replace=True)
+
+
+def set_git(name: str, value: str) -> None:
+    result = run(["git", "config", "--global", name, value], capture_output=True, text=True)
     if result.returncode != 0:
-        return False
-    
-    return True
+        report_problem(f"git config {name} failed: {result.stderr.strip()}")
 
 
-def __is_destination_already_set(source: str, destination: str):
+def find_signing_key(email: str) -> str | None:
+    """The ID of the first GPG key for an email that can sign now, or None."""
+    if shutil.which("gpg") is None:
+        return None
+    result = run(
+        ["gpg", "--list-secret-keys", "--with-colons", email], capture_output=True, text=True
+    )
+    for line in result.stdout.splitlines():
+        fields = line.split(":")
+        # Field 12 has a capital S when the key can sign. Expired and revoked keys have none.
+        if fields[0] == "sec" and "S" in fields[11]:
+            return fields[4]
+    return None
+
+
+def configure_git() -> None:
     """
-    Function that checks if the destination is already symlinked to the source.
-    :param source: source file or directory that needs to be linked.
-    :param destination: destination file or directory where the link will be made.
+    Write ~/.gitconfig. The email is asked for, because this repo is public.
     """
-    if os.path.islink(destination) and os.readlink(destination) == source:
-        return True
-
-    return False
-
-
-def check_if_dest_exists():
-    """
-    Function that checks if any of the files from INSTALL_FILE_DICT exists,
-    or if any of the directories from INSTALL_DIR_DICT exists, and moves them using `.backup` suffix.
-    """
-    for source, dest in INSTALL_DIR_DICT.items():
-        if not __is_destination_already_set(source, dest):
-            if os.path.isdir(dest):
-                _print_info(f"Directory {dest} found, backing up")
-                os.rename(dest, f"{dest}.backup")
-
-    for source, dest in INSTALL_FILE_DICT.items():
-        if not __is_destination_already_set(source, dest):
-            if os.path.isfile(dest):
-                _print_info(f"File {dest} found, backing up")
-                os.rename(dest, f"{dest}.backup")
-
-
-def do_setup_zsh():
-    """
-    Function to clone oh-my-zsh to $HOME/.oh-my-zsh
-    Clone powerlevel10k theme to ZSH_CUSTOM/custom/themes
-    Clone zsh-autosuggestions, zsh-completions, zsh-history-substring-search, zsh-syntax-highlighting in ZSH_CUSTOM/custom/plugins
-    """
-    if not os.path.isdir(ZSH_DIR):
-        res = _execute(f"git clone https://github.com/ohmyzsh/ohmyzsh.git --depth 5 --single-branch {ZSH_DIR}".split())
-        if res:
-            _print_done(f"ZSH dir: {ZSH_DIR} clone complete.")
-        else:
-            _print_error(f"ZSH dir: {ZSH_DIR} clone failed.")
-    else:
-        _print_info(f"ZSH dir: {ZSH_DIR} already exists, skipping.")
-    
-    for plugin in ["zsh-autosuggestions", "zsh-completions", "zsh-history-substring-search", "zsh-syntax-highlighting"]:
-        if not os.path.isdir(f"{ZSH_PLUGIN_DIR}/{plugin}"):
-            res = _execute(f"git clone https://github.com/zsh-users/{plugin}.git --depth 5 --single-branch {ZSH_PLUGIN_DIR}/{plugin}".split())
-            if res:
-                _print_done(f"ZSH plugin: {plugin} clone complete.")
-            else:
-                _print_error(f"ZSH plugin: {plugin} clone failed.")
-        else:
-            _print_info(f"ZSH plugin: {plugin} already exists, skipping.")
-    
-    if not os.path.isdir(f"{ZSH_THEME_DIR}/powerlevel10k"):
-        res = _execute(f"git clone https://github.com/romkatv/powerlevel10k.git --depth 5 --single-branch {ZSH_THEME_DIR}/powerlevel10k".split())
-        if res:
-            _print_done(f"ZSH theme: powerlevel10k clone complete.")
-        else:
-            _print_error(f"ZSH theme: powerlevel10k clone failed.")
-    else:
-        _print_info(f"ZSH theme: powerlevel10k already exists, skipping.")
-
-    if os.path.isfile("stop-the-warnings.diff"):
-        cwd = os.getcwd()
-        _print_info("Patching oh-my-zsh ...")
-        res = _execute(f"cd {ZSH_DIR} && git apply {cwd}/stop-the-warnings.diff && cd {cwd}".split())
-        if res:
-            _print_done(f"Patching ZSH complete.")
-        else:
-            _print_error(f"Patching ZSH failed.")
-
-
-def do_symlinks():
-    """
-    Function that performs all the needed symlinks for files and directories.
-    """
-    for s, d in INSTALL_DIR_DICT.items():
-        __create_symlink(s, d)
-
-    for s, d in INSTALL_FILE_DICT.items():
-        __create_symlink(s, d)
-
-    p10k_file = os.path.join(HOME_DIR, ".p10k.zsh")
-    install_p10k = True
-    if os.path.isfile(p10k_file):
-        response = __prompt_user_yes_no(f"\nConfig {p10k_file} found, do you want to replace it?")
-        if response:
-            os.rename(p10k_file, f"{p10k_file}.backup")
-        else:
-            install_p10k = False
-            _print_info("Skipping .p10k.zsh, file already exists and wasn't replaced.")
-
-    if install_p10k:
-        while (answer := input(f"""\nPowerlevel10k options,
-            \n    1) lean
-            \n    2) pretty
-            \n(1/2): """).lower()) not in {"1", "2"}: _print_warning("Invalid input.")
-
-        if answer[0] == "1":
-            __create_symlink(os.path.join(CURRENT_DIR, "config/zsh/.p10k-lean.zsh"), os.path.join(HOME_DIR, ".p10k.zsh"))
-        else:
-            __create_symlink(os.path.join(CURRENT_DIR, "config/zsh/.p10k-pretty.zsh"), os.path.join(HOME_DIR, ".p10k.zsh"))
-
-
-def configure_git():
-    """
-    Function that configures git.
-    Some things like name are hardcoded, but sensitive things like email are prompted.
-    GPG key is looked up based on email entered.
-    """
-    gitconfig_file = os.path.join(HOME_DIR, ".gitconfig")
-    configure_git_config = True
-    if os.path.isfile(gitconfig_file):
-        response = __prompt_user_yes_no(f"Config {gitconfig_file} found, do you want to overwrite it?")
-        if response:
-            os.rename(gitconfig_file, f"{gitconfig_file}.backup")
-        else:
-            configure_git_config = False
-            _print_info("Skipping .gitconfig, file already exists and wasn't replaced.")
-    
-    if configure_git_config:
-        git_alias_file = os.path.join(CURRENT_DIR, "config/gitconfig.aliases")
-        _execute(["git", "config", "--global", "user.name", "Ankit Patterson"])
-        
-        _execute("git config --global http.sslVerify true".split())
-        _execute("git config --global core.editor vim".split())
-        _execute("git config --global init.defaultBranch main".split())
-        _execute("git config --global column.ui auto".split())
-        _execute("git config --global branch.sort -committerdate".split())
-        _execute("git config --global tag.sort version:refname".split())
-        _execute("git config --global help.autocorrect prompt".split())
-        _execute("git config --global commit.verbose true".split())
-        _execute("git config --global pull.rebase true".split())
-        _execute("git config --global push.default simple".split())
-        _execute("git config --global push.autoSetupRemote true".split())
-        _execute("git config --global push.followTags true".split())
-        _execute("git config --global fetch.prune true".split())
-        _execute("git config --global fetch.pruneTags true".split())
-        _execute("git config --global diff.algorithm histogram".split())
-        _execute("git config --global diff.colorMoved zebra".split())
-        _execute("git config --global diff.mnemonicPrefix true".split())
-        _execute("git config --global diff.renames true".split())
-        _execute("git config --global rerere.enabled true".split())
-        _execute("git config --global rerere.autoupdate true".split())
-        _execute(f"git config --global include.path {git_alias_file}".split())
-        
-        _execute("git config --global gpg.program gpg".split())
-        _execute("git config --global commit.gpgsign true".split())
-
-        email = input("Enter your git associated email: ")
-        _execute(f"git config --global user.email {email}".split())
-
-        _print_info(f"Looking for gpg key for {email} ...")
-        result = run(f"gpg --list-secret-keys --keyid-format LONG {email}".split(),
-            stdout=PIPE, stderr=PIPE)
-
-        if result.returncode != 0:
-            _print_warning("No GPG key found")
+    gitconfig_file = HOME / ".gitconfig"
+    if gitconfig_file.exists():
+        if not prompt_yes_no(f"Config {gitconfig_file} found, do you want to overwrite it?"):
+            print_info("Skipping .gitconfig, file already exists and wasn't replaced.")
             return
+        back_up(gitconfig_file)
 
-        key = result.stdout.decode("utf-8").splitlines()[0].split()[1].split("/")[1]
-        _execute(f"git config --global user.signingkey {key}".split())
-        _print_done("GPG key found, installed to gitconfig")
+    for name, value in GIT_SETTINGS.items():
+        set_git(name, value)
+
+    email = input("Enter your git associated email: ").strip()
+    set_git("user.email", email)
+
+    # Turn signing on only with a key: without one, every commit fails.
+    key = find_signing_key(email)
+    if key is None:
+        print_warning(
+            f"No usable GPG key found for {email}, so commits will not be signed. To sign them, install "
+            "GPG, add a key and run: install --gpg --git"
+        )
+        return
+    set_git("gpg.program", "gpg")
+    set_git("user.signingkey", key)
+    set_git("commit.gpgsign", "true")
+    print_done("GPG key found, commits will be signed")
 
 
-def configure_gpg():
-    """
-    Function that configures gpg agent to be used with pinentry
-    """
-    gpg_directory = pathlib.Path("~/.gnupg").expanduser()
-    if not gpg_directory.is_dir():
-        gpg_directory.mkdir(mode=0o700)
+def add_setting(file: Path, setting: str, value: str = "") -> None:
+    """Add a setting to a GPG file, unless the file already has that setting with any value."""
+    lines = file.read_text(encoding="utf-8").splitlines() if file.exists() else []
+    if any(line.split()[:1] == [setting] for line in lines):
+        print_info(f"{file} already sets {setting}, skipping.")
+        return
+    lines.append(f"{setting} {value}".strip())
+    file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print_done(f"{setting} added to {file}")
 
-    conf_file = gpg_directory / "gpg.conf"
-    conf_file.write_text("use-agent\n", encoding="utf-8", newline="\n")
 
-    agent_file = gpg_directory / "gpg-agent.conf"
-    if platform.system() == "Darwin":
-        agent_file.write_text("pinentry-program /opt/homebrew/bin/pinentry-mac\n", encoding="utf-8", newline="\n")
+def configure_gpg() -> None:
+    """Set up the GPG agent and the program that asks for the passphrase."""
+    if shutil.which("gpg") is None:
+        print_warning("GPG is not installed, skipping.")
+        return
+
+    gpg_directory = HOME / ".gnupg"
+    gpg_directory.mkdir(mode=0o700, exist_ok=True)
+    add_setting(gpg_directory / "gpg.conf", "use-agent")
+
+    is_mac = platform.system() == "Darwin"
+    pinentry = Path("/opt/homebrew/bin/pinentry-mac" if is_mac else "/usr/bin/pinentry-tty")
+    if pinentry.exists():
+        add_setting(gpg_directory / "gpg-agent.conf", "pinentry-program", str(pinentry))
     else:
-        agent_file.write_text("pinentry-program /usr/bin/pinentry-tty\n", encoding="utf-8", newline="\n")
+        # GPG cannot ask for a passphrase if this setting names a missing program.
+        print_warning(f"{pinentry} is not installed, so GPG uses its default passphrase prompt.")
 
 
-def parse_args():
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Install/setup utility")
     parser.add_argument("--zsh", action="store_true", help="Setup oh-my-zsh, plugins and themes")
-    parser.add_argument("--symlinks", action="store_true", help="Create symlinks for dotfiles and bin")
+    parser.add_argument(
+        "--symlinks", action="store_true", help="Create symlinks for dotfiles and bin"
+    )
     parser.add_argument("--gpg", action="store_true", help="Configure GPG agent and pinentry")
     parser.add_argument("--git", action="store_true", help="Configure Git and GPG signing")
-    parser.add_argument("--all", action="store_true", help="Run all tasks (default if no flags are provided)")
+    parser.add_argument(
+        "--all", action="store_true", help="Run all tasks (default if no flags are provided)"
+    )
     return parser.parse_args()
 
 
-def main(args):
-    """
-    Orchestrate tasks based on CLI flags.
-    By default (no flags), runs all tasks.
-    """
-    selected = any([args.zsh, args.symlinks, args.gpg, args.git, args.all])
-    run_all = args.all or not selected
-
-    tasks_run = False
+def main() -> int:
+    args = parse_args()
+    run_all = args.all or not any([args.zsh, args.symlinks, args.gpg, args.git])
 
     if run_all or args.zsh:
-        _print_title("\nSetting up oh-my-zsh, plugins and themes")
+        print_title("\nSetting up oh-my-zsh, plugins and themes")
         do_setup_zsh()
-        tasks_run = True
-
     if run_all or args.symlinks:
-        check_if_dest_exists()
-        _print_title("\nCreating symlinks")
+        print_title("\nCreating symlinks")
         do_symlinks()
-        tasks_run = True
-
     if run_all or args.gpg:
-        _print_title("\nConfiguring gpg")
+        print_title("\nConfiguring gpg")
         configure_gpg()
-        tasks_run = True
-
     if run_all or args.git:
-        _print_title("\nConfiguring git-config")
+        print_title("\nConfiguring git-config")
         configure_git()
-        tasks_run = True
 
-    if tasks_run:
-        _print_info(f"\nAll done! {ICON_CHECK_MARK}")
-    else:
-        _print_warning("No tasks selected. Use --all or one of --zsh/--symlinks/--gpg/--git.")
+    return finish()
 
 
 if __name__ == "__main__":
-    args = parse_args()
-    main(args)
+    sys.exit(main())
