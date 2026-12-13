@@ -14,10 +14,11 @@ variables:
 default:
   interruptible: true
 
+# On every branch, so that a branch is checked before it reaches main. Merge requests are off in this
+# project.
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH
 
 lint:
   stage: check
