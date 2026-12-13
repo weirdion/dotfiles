@@ -5,6 +5,18 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): Plan replaced, install test added
+
+- **Plan:** the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) replaces "reorganize by
+  app". Step numbers in the entry below belong to the old plan.
+- **Test:** `test/install-docker.sh` covers new and existing machines. 16 tests: 5 pass, and 11 are
+  known bugs marked `expectedFailure`. It ran in Docker and on macOS. Each known bug was seen to fail
+  for its own reason, and two breaks made on purpose in a copy were caught.
+- **Not yet verified:** the new CI step has not run on GitHub. It runs at the first pull request or
+  push to `main`.
+- **Waiting for the operator:** approval to push, and to close GitHub issues 1, 2 and 4.
+- **Next:** step 2 of the plan, the installer fixes. Then `repoUpsert`.
+
 ## 2026-12-13: Steer adopted, Amazon Q removed
 
 - **Step 1:** added `CLAUDE.md` and `.agents/`. This repo now owns the plan: steps 2 to 7 are in the

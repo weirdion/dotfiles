@@ -12,9 +12,8 @@ use it: [README.md](../README.md).
 1. [session-log.md](session-log.md): the top entry says where things stand and what is next.
 2. [decisions.md](decisions.md): settled choices.
 3. [backlog.md](backlog.md): open work. Check it before you scope anything new.
-4. [initiatives/2026-12-13-reorganize-by-app.md](initiatives/2026-12-13-reorganize-by-app.md):
-   only when the task touches the layout, `install`, `uninstall` or how files reach the home
-   folder.
+4. [initiatives/2026-12-13-safe-installs.md](initiatives/2026-12-13-safe-installs.md): only
+   when the task touches `install`, `uninstall`, their tests or how files reach the home folder.
 
 ## Local rules
 
@@ -29,8 +28,11 @@ use it: [README.md](../README.md).
   *Why:* a broken rc file breaks every terminal, including the agent's own shell.
 - LOCAL: **App installers append lines to the rc files. Do not commit those lines, and do not
   discard them.** They show up as uncommitted changes. Stage by explicit path, and by hunk in the
-  rc files. *Why:* some hardcode a home path, and the apps need them. The reorganization gives
-  them a local home.
+  rc files. *Why:* some hardcode a home path, and the apps need them. The safe-installs
+  plan gives them a local home.
+- LOCAL: **Run `test/install-docker.sh` after a change to `install`, `uninstall` or a shell file.** It
+  tests the tracked files as they are in the working tree, so stage a new file first. *Why:* it
+  checks new and existing installs without touching the live home folder.
 - LOCAL: **Ask before every push and every forge write.** *Why:* a push reaches two public forges
   at once, and runs CI on GitHub.
 
