@@ -5,23 +5,25 @@ DOTFILES_DIR="$HOME/workspace/dotfiles"
 # Do shell_work first to not allow any overrides
 workScriptDir="$DOTFILES_DIR/config/shell_work"
 if [ -d "$workScriptDir" ]; then
-  find "$workScriptDir" -name '*.sh' | while read -r e; do
+  # Not a pipe: in bash, a piped loop runs in a subshell and its exports are lost.
+  while read -r e; do
     [ -e "$e" ] || continue
     echo "====> Sourcing work export $e"
     # intentionally non-constant
     # shellcheck disable=SC1090
     source "$e"
-  done
+  done < <(find "$workScriptDir" -name '*.sh')
 fi
+
+# exports.sh sets MACHINE, so it comes before the platform aliases.
+source "$DOTFILES_DIR/config/shell_common/exports.sh"
 
 if [ "$MACHINE" = "Darwin" ]; then
   source "$DOTFILES_DIR/config/shell_common/darwin.aliases.sh"
-  export PATH="$HOMEBREW_PATH/bin:$PATH"
 else
   source "$DOTFILES_DIR/config/shell_common/linux.aliases.sh"
 fi
 
-source "$DOTFILES_DIR/config/shell_common/exports.sh"
 source "$DOTFILES_DIR/config/shell_common/aliases.sh"
 source "$DOTFILES_DIR/config/shell_common/functions.bash"
 
@@ -43,8 +45,10 @@ if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
   eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
 fi
 
-# Start the gpg-agent
-gpgconf --launch gpg-agent
+# Start the gpg-agent. GPG is optional, and gpgconf fails before GPG has a home folder.
+if command -v gpgconf 1>/dev/null 2>&1 && [ -d "${GNUPGHOME:-$HOME/.gnupg}" ]; then
+  gpgconf --launch gpg-agent
+fi
 
 # Python
 if command -v pyenv 1>/dev/null 2>&1; then

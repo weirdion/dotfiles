@@ -11,11 +11,6 @@ shopt -s histappend
 export DOTFILES_DIR="$HOME/workspace/dotfiles"
 
 source "$DOTFILES_DIR/config/shell_common/env.sh"
-if [ "$MACHINE" == "Darwin" ]; then
-  source "$DOTFILES_DIR/config/shell_common/darwin.aliases.sh"
-else
-  source "$DOTFILES_DIR/config/shell_common/linux.aliases.sh"
-fi
 
 # personal configs
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion

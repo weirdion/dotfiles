@@ -271,7 +271,6 @@ class ShellFiles(InstallTest):
     def test_scripts_start_without_errors(self) -> None:
         self.assertEqual(self.machine.run("zsh", "-c", "echo ok"), "ok\n")
 
-    @unittest.expectedFailure
     def test_first_zsh_on_macos_gets_macos_aliases(self) -> None:
         fake_tools = self.home / "fake"
         fake_tools.mkdir()
@@ -291,7 +290,6 @@ class ShellFiles(InstallTest):
     def test_work_settings_load_in_zsh(self) -> None:
         self.assertIn("work=loaded", self.work_setting("zsh"))
 
-    @unittest.expectedFailure
     def test_work_settings_load_in_bash(self) -> None:
         self.assertIn("work=loaded", self.work_setting("bash"))
 
