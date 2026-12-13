@@ -26,10 +26,8 @@ use it: [README.md](../README.md).
   rc change, start new shells and read their output: `zsh -i -c exit`, `zsh -c 'echo ok'`,
   `bash -i -c exit`. If a change moves or renames a linked file, work in a separate worktree.
   *Why:* a broken rc file breaks every terminal, including the agent's own shell.
-- LOCAL: **App installers append lines to the rc files. Do not commit those lines, and do not
-  discard them.** They show up as uncommitted changes. Stage by explicit path, and by hunk in the
-  rc files. *Why:* some hardcode a home path, and the apps need them. The safe-installs
-  plan gives them a local home.
+- LOCAL: **Lines that an app adds, and settings for one machine, belong in the local rc files in the
+  home folder, not in this repo.** *Why:* some hardcode a home path, and this repo is public.
 - LOCAL: **Run `test/install-docker.sh` after a change to `install`, `uninstall` or a shell file.** It
   tests the tracked files as they are in the working tree, so stage a new file first. *Why:* it
   checks new and existing installs without touching the live home folder.

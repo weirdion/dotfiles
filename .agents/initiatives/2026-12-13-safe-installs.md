@@ -1,6 +1,6 @@
 # Safe installs and local rc files
 
-**Status:** approved on 2026-12-13, in progress. It replaces the "reorganize by app" plan. The
+**Status:** steps 1 to 4 done on 2026-12-13. Open: the first CI run, and the `setopt monitor` bug. It replaces the "reorganize by app" plan. The
 reason is in [decisions.md](../decisions.md).
 
 ## Why
@@ -21,14 +21,8 @@ damage or lose files, and nothing tests it.
    keeps the rest. The rules are in `source_from` in `install` and `write_lines` in `setup_common.py`.
    The repo can now be in any folder. `~/bin` is a local folder with a link to each script
    (`link_scripts` in `install`).
-4. **The operator's machine, with the operator present.** Show the plan and get a yes first. Back up
-   the links and the uncommitted rc lines, and write down the rollback commands. Keep one working
-   terminal open until new zsh and bash shells start cleanly. The Kiro and Antigravity lines move to
-   the local files.
-   - `install` does not copy those lines, because it cannot tell them from the operator's own edits.
-     Put them in the local files first, then remove them from the repo's files.
-   - `~/bin` changes from a link to a local folder with a link to each script, the untracked ones
-     included.
+4. **The operator's machine. Done.** The app lines are in the local rc files, and new zsh and bash
+   terminals behave as before.
 
 ## Limits
 

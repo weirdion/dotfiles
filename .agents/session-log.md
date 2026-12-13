@@ -5,6 +5,20 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): The operator's machine is migrated
+
+- **Step 4 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done.** The rc files
+  and `~/bin` are local. The app lines moved out of the repo's files, so those have no uncommitted
+  changes. New zsh and bash terminals gave the same results before and after, and a line appended to
+  `~/.zshrc` leaves `git status` clean.
+- The first try was rolled back automatically. The check was wrong, not the setup: its fake terminal
+  had no size, which crashes Kiro's terminal wrapper.
+- A dated backup folder with a tested rollback script is in the operator's home folder. They can
+  delete it when they are happy with the result.
+- **Not yet verified:** the CI step on GitHub.
+- **Waiting for the operator:** approval to push, and to close GitHub issues 1, 2 and 4.
+- **Next:** agree the `.zshenv` cleanup (`setopt monitor`) with the operator. Then `repoUpsert`.
+
 ## 2026-12-13 (later): Local rc files built
 
 - **Step 3 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done in the repo,**
