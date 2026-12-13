@@ -5,6 +5,16 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): `.zshenv` cleaned up
+
+- The terminal settings moved to `.zshrc`, and the options that only repeated zsh's defaults are gone.
+  A terminal has the same options, aliases, key bindings and `PATH` as before.
+- The Docker test has no `expectedFailure` left: 34 tests.
+- Terminals opened before this still export `HISTFILE` to the programs they start, until they close.
+- **Not yet verified:** the CI step on GitHub.
+- **Waiting for the operator:** approval to push, and to close GitHub issues 1, 2 and 4.
+- **Next:** `repoUpsert` (backlog).
+
 ## 2026-12-13 (later): The operator's machine is migrated
 
 - **Step 4 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done.** The rc files

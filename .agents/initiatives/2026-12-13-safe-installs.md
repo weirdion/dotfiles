@@ -1,6 +1,6 @@
 # Safe installs and local rc files
 
-**Status:** steps 1 to 4 done on 2026-12-13. Open: the first CI run, and the `setopt monitor` bug. It replaces the "reorganize by app" plan. The
+**Status:** steps 1 to 4 done on 2026-12-13. Open: the first CI run. It replaces the "reorganize by app" plan. The
 reason is in [decisions.md](../decisions.md).
 
 ## Why

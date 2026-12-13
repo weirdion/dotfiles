@@ -352,9 +352,14 @@ class ExistingMachine(InstallTest):
 
     def test_second_reinstall_changes_nothing(self) -> None:
         self.machine.install("--symlinks", answers="n\n")
-        before = {name: (self.home / name).stat() for name in RC_FILES}
+
+        def written() -> dict[str, tuple[int, int]]:
+            stats = {name: (self.home / name).stat() for name in RC_FILES}
+            return {name: (stat.st_ino, stat.st_mtime_ns) for name, stat in stats.items()}
+
+        before = written()
         self.machine.install("--symlinks", answers="n\n")
-        self.assertEqual({name: (self.home / name).stat() for name in RC_FILES}, before)
+        self.assertEqual(written(), before)
 
     def test_dead_link_is_repaired(self) -> None:
         link = self.home / ".vimrc"
@@ -443,9 +448,23 @@ class ShellFiles(InstallTest):
         super().setUp()
         self.machine.set_up_like_before()
 
-    @unittest.expectedFailure
     def test_scripts_start_without_errors(self) -> None:
         self.assertEqual(self.machine.run("zsh", "-c", "echo ok"), "ok\n")
+
+    def test_scripts_can_be_traced(self) -> None:
+        self.assertIn("> echo ok", self.machine.run("zsh", "-x", "-c", "echo ok"))
+
+    def test_history_settings_stay_in_zsh(self) -> None:
+        self.machine.install("--zsh", "--symlinks", answers="n\n")
+        output, errors = self.machine.terminal(
+            "zsh",
+            'echo "zsh=$HISTFILE $SAVEHIST"; [[ -o hist_ignore_all_dups && -o monitor ]] && echo set;'
+            "bash -i -c 'echo \"bash=$HISTFILE\"'",
+        )
+        self.assertEqual(errors, "")
+        self.assertIn(f"zsh={self.home}/.zsh_history 10000", output)
+        self.assertIn("set", output.split())
+        self.assertIn(f"bash={self.home}/.bash_history", output)
 
     def test_first_zsh_on_macos_gets_macos_aliases(self) -> None:
         fake_tools = self.home / "fake"

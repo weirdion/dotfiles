@@ -3,18 +3,13 @@
 Open work. If it is not here and not in flight, it does not exist. Delete an item when it closes:
 the commit and the session log are its record.
 
-The installer work, with its known bugs, is in the
+The installer work is in the
 [safe-installs plan](initiatives/2026-12-13-safe-installs.md).
 
 ---
 
 ## Next: hygiene and fixes
 
-- **`setopt monitor` in `.zshenv`.** Every non-interactive zsh prints
-  `can't change option: monitor`, because `.zshenv` runs where job control is not available. Move the
-  interactive-only options (`monitor`, `notify`, `long_list_jobs`, and any others in the file) to
-  `.zshrc`. Done when `zsh -c 'echo ok'` prints only `ok`, and its test has no
-  `expectedFailure` mark.
 - **`repoUpsert` can leave a repo pushing to one forge.** If a remote has no explicit
   `pushurl`, `git remote get-url --push --all` returns the fetch URL. `get_push_urls` reads that as
   "already set", so only the other forge is added. On a new

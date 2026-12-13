@@ -18,6 +18,13 @@ the drift that the manifest was for, without needing a newer Python than the one
 
 **Revisit if:** many more apps are added, or Windows is.
 
+## 2026-12-13: `.zshenv` holds only what scripts need
+
+**Decision:** history, theme and shell options are in `.zshrc`. The history variables are not exported.
+
+**Why:** every zsh reads `.zshenv`. There, `setopt monitor` printed an error in every script,
+`NO_xtrace` switched `zsh -x` off, and the exported `HISTFILE` made bash write into the zsh history.
+
 ## 2026-12-13: `~/bin` is a local folder with a link to each script
 
 **Decision:** `install` links each script in `bin/` into a local `~/bin`, and removes the links to
