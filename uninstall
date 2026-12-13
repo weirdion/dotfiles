@@ -137,7 +137,9 @@ def main() -> int:
     clean_up_git()
 
     print_title("\nCleaning up oh-my-zsh")
-    if ZSH_DIR.is_dir():
+    if ZSH_DIR.is_symlink():
+        print_warning(f"{ZSH_DIR} is a link, and install does not make it one. Not changed.")
+    elif ZSH_DIR.is_dir():
         shutil.rmtree(ZSH_DIR)
         print_done(f"Directory {ZSH_DIR} removed.")
     else:

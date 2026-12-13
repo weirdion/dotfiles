@@ -1,20 +1,19 @@
 # Safe installs and local rc files
 
-**Status:** steps 1 to 4 done on 2026-12-13. Open: the first CI run. It replaces the "reorganize by app" plan. The
-reason is in [decisions.md](../decisions.md).
+**Status:** steps 1 to 4 done on 2026-12-13. Open: the first CI run. It replaces the "reorganize by
+app" plan. The reason is in [decisions.md](../decisions.md).
 
 ## Why
 
-App installers append their lines to `~/.zshrc`. That file is a link into this public repo, so the
-lines land in tracked files, and some of them hardcode a home path. The installer also has bugs that
-damage or lose files, and nothing tests it.
+App installers append their lines to `~/.zshrc`. That file was a link into this public repo, so the
+lines landed in tracked files, and some of them hardcode a home path. The installer also had bugs
+that damaged or lost files, and nothing tested it.
 
 ## Steps
 
-1. **Docker test. Done, except for its first run in CI.** `test/install-docker.sh` runs `test/test_install.py` in a disposable Linux
-   container, locally and in CI. It covers a new machine and a machine that was set up by today's
-   installer. A known bug is marked `expectedFailure`. When the bug is fixed the test reports an
-   unexpected success and the run fails, so the mark must go in the same change.
+1. **Docker test. Done, except for its first run in CI.** `test/install-docker.sh` runs
+   `test/test_install.py` in disposable Linux containers, with and without GPG. It covers a new
+   machine and a machine that the installer set up before 2026-12-13.
 2. **Fix the installer. Done.** The link rules and the shared list are in `setup_common.py` and
    `install`.
 3. **Local rc files. Done.** `install` adds one line to `~/.zshrc`, `~/.zshenv` and `~/.bashrc`, and

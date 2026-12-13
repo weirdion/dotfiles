@@ -235,9 +235,9 @@ def find_signing_key(email: str) -> str | None:
     """The ID of the first GPG key for an email that can sign now, or None."""
     if shutil.which("gpg") is None:
         return None
-    result = run(
-        ["gpg", "--list-secret-keys", "--with-colons", email], capture_output=True, text=True
-    )
+    # The angle brackets ask for this exact address. Without them, GPG also matches a part of one.
+    command = ["gpg", "--list-secret-keys", "--with-colons", f"<{email}>"]
+    result = run(command, capture_output=True, text=True)
     for line in result.stdout.splitlines():
         fields = line.split(":")
         # Field 12 has a capital S when the key can sign. Expired and revoked keys have none.
@@ -260,7 +260,8 @@ def configure_git() -> None:
     for name, value in GIT_SETTINGS.items():
         set_git(name, value)
 
-    email = input("Enter your git associated email: ").strip()
+    while not (email := input("Enter your git associated email: ").strip()):
+        print_warning("Git needs an email to commit.")
     set_git("user.email", email)
 
     # Turn signing on only with a key: without one, every commit fails.

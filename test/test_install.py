@@ -281,10 +281,10 @@ class Signing(InstallTest):
     def install_git(self) -> str:
         return self.machine.install("--gpg", "--git", answers=f"{EMAIL}\n")
 
-    def create_key(self, expires: str) -> None:
+    def create_key(self, expires: str, email: str = EMAIL) -> None:
         (self.home / ".gnupg").mkdir(mode=0o700, exist_ok=True)
         options = ["--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
-        self.machine.run("gpg", *options, "--quick-generate-key", EMAIL, "default", "sign", expires)
+        self.machine.run("gpg", *options, "--quick-generate-key", email, "default", "sign", expires)
 
     def commit(self) -> str:
         """Make a commit and return its signature state: G is good, N is none."""
@@ -310,6 +310,12 @@ class Signing(InstallTest):
     def test_with_an_expired_key(self) -> None:
         self.create_key("seconds=1")
         time.sleep(2)
+        self.assertIn("commits will not be signed", self.install_git())
+        self.assertEqual(self.commit(), "N")
+
+    @unittest.skipUnless(HAS_GPG, "needs GPG")
+    def test_with_a_key_for_a_similar_email(self) -> None:
+        self.create_key("never", email=f"other-{EMAIL}")
         self.assertIn("commits will not be signed", self.install_git())
         self.assertEqual(self.commit(), "N")
 
@@ -441,6 +447,12 @@ class Uninstall(InstallTest):
         self.assertIn("kept = yes", gitconfig)
         self.assertIn(EMAIL, gitconfig)
         self.assertNotIn("gitconfig.aliases", gitconfig)
+
+    def test_linked_oh_my_zsh_is_kept(self) -> None:
+        (self.home / "other").mkdir()
+        (self.home / ".oh-my-zsh").symlink_to(self.home / "other")
+        self.machine.uninstall()
+        self.assertTrue((self.home / ".oh-my-zsh").exists())
 
 
 class ShellFiles(InstallTest):

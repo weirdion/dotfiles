@@ -5,6 +5,17 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): Reviewed before the first push
+
+- The review read every commit as a stranger would: no secrets, home paths or private names. It found
+  two bugs, now fixed and tested. The key lookup matched a part of an email, so it could pick a key
+  for another address. `uninstall` crashed when `~/.oh-my-zsh` is a link. 36 tests.
+- The branch `refresh/part-a` goes to both forges. CI runs only for a pull request or `main`.
+- **Not yet verified:** the CI step on GitHub.
+- **Waiting for the operator:** how to run CI and merge, and approval to close GitHub issues 1, 2
+  and 4.
+- **Next:** `repoUpsert` (backlog).
+
 ## 2026-12-13 (later): `.zshenv` cleaned up
 
 - The terminal settings moved to `.zshrc`, and the options that only repeated zsh's defaults are gone.
@@ -23,8 +34,6 @@ entry wrong, mark it superseded and keep it.
   `~/.zshrc` leaves `git status` clean.
 - The first try was rolled back automatically. The check was wrong, not the setup: its fake terminal
   had no size, which crashes Kiro's terminal wrapper.
-- A dated backup folder with a tested rollback script is in the operator's home folder. They can
-  delete it when they are happy with the result.
 - **Not yet verified:** the CI step on GitHub.
 - **Waiting for the operator:** approval to push, and to close GitHub issues 1, 2 and 4.
 - **Next:** agree the `.zshenv` cleanup (`setopt monitor`) with the operator. Then `repoUpsert`.
@@ -32,7 +41,8 @@ entry wrong, mark it superseded and keep it.
 ## 2026-12-13 (later): Local rc files built
 
 - **Step 3 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done in the repo,**
-  tested in Docker and on macOS (32 tests). It includes `~/bin` as a local folder. One known bug is left: `setopt monitor` (backlog).
+  tested in Docker and on macOS (32 tests). It includes `~/bin` as a local folder. One
+  known bug is left: `setopt monitor` (backlog).
 - **The operator's machine is not migrated.** Its rc files and `~/bin` are still links, and the Kiro and
   Antigravity lines are still uncommitted. Do not run `install` there before step 4.
 - `grep` has color again on macOS.
