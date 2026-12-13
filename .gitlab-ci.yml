@@ -1,0 +1,52 @@
+# Images are pinned by digest, to releases that were at least 14 days old.
+stages: [check]
+
+variables:
+  # renovate: datasource=docker depName=python
+  PYTHON_IMAGE: python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+  # renovate: datasource=docker depName=docker
+  DOCKER_IMAGE: docker:29.10.0-cli@sha256:34507eb5069d8be82c95dd3b6987d4250fd5fee49b82e2509b7d7a7030740d6d
+  # renovate: datasource=docker depName=docker
+  DIND_IMAGE: docker:29.10.0-dind@sha256:4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c
+  # renovate: datasource=pypi depName=poetry
+  POETRY_VERSION: "2.5.2"
+
+default:
+  interruptible: true
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+lint:
+  stage: check
+  image: $PYTHON_IMAGE
+  variables:
+    CI_CHECK: "1"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git shellcheck > /dev/null
+    - pip install --quiet --root-user-action=ignore "poetry==$POETRY_VERSION"
+    - poetry install --quiet --no-root
+  script:
+    - ./test/shellcheck-run.sh
+    - poetry run python3 test/python-lint.py
+    - python3 test/test_repo_upsert.py
+
+# The same command as on a developer's machine, so the job needs a Docker daemon of its own.
+install:
+  stage: check
+  image: $DOCKER_IMAGE
+  services:
+    - name: $DIND_IMAGE
+      alias: docker
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: "/certs/client"
+  before_script:
+    - apk add --quiet bash git tar
+    - timeout 60 sh -c 'until docker info > /dev/null 2>&1; do sleep 1; done'
+  script:
+    - ./test/install-docker.sh
