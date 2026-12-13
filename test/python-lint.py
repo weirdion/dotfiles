@@ -1,46 +1,34 @@
+#!/usr/bin/env python3
+"""Formats every tracked Python file with black. With CI_CHECK set, it only checks."""
+
 import os
 import subprocess
-from typing import List
+import sys
+from pathlib import Path
 
-CI_CHECK = os.environ.get("CI_CHECK", False)
-
-
-def find_python_shebang_files(root_dir):
-    python_files = []
-    for dirpath, _, filenames in os.walk(root_dir):
-        for filename in filenames:
-            file_path = os.path.join(dirpath, filename)
-            try:
-                with open(file_path, "r", encoding="utf-8") as f:
-                    first_line = f.readline().strip()
-                    if first_line == "#!/usr/bin/env python3":
-                        python_files.append(file_path)
-            except (IOError, OSError):
-                continue
-    return python_files
+REPO = Path(__file__).resolve().parent.parent
 
 
-def run_linter(files):
-    command_check: str = " --check" if CI_CHECK else ""
-    command: List[str] = f"poetry run black{command_check}".split(" ")
-
-    command.extend(files)
-    result = subprocess.run(command, check=False, )
-    print(f"Black exited with code {result.returncode}")
-    if result.returncode != 0:
-        exit(result.returncode)
+def is_python(path: Path) -> bool:
+    if path.suffix == ".py":
+        return True
+    if path.suffix or not path.is_file():
+        return False
+    with path.open("rb") as file:
+        return file.readline().strip() == b"#!/usr/bin/env python3"
 
 
-def main():
-    root_dir = "/".join([os.getcwd(), "bin"])
-    python_files = find_python_shebang_files(root_dir)
-
-    if not python_files:
-        print("No Python files with shebang found.")
-        return
-
-    run_linter(python_files)
+def main() -> int:
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+    files = [name for name in tracked if name and is_python(REPO / name)]
+    if not files:
+        print("No Python files found.", file=sys.stderr)
+        return 1
+    options = ["--check", "--diff"] if os.environ.get("CI_CHECK") else []
+    return subprocess.run(["black", *options, *files], cwd=REPO).returncode
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

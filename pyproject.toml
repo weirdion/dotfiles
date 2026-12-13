@@ -10,13 +10,18 @@ requires-python = ">=3.13"
 dependencies = [
 ]
 
-[build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
+[dependency-groups]
+dev = [
+    "black>=25.1.0,<26",
+]
 
-[tool.poetry.group.dev.dependencies]
-black = "^25.1.0"
+# No [build-system]: these are scripts run in place, not a package to install.
+
+[tool.uv]
+# Skip releases that are too new to have been caught if they are broken or malicious.
+exclude-newer = "14 days"
 
 [tool.black]
 line-length = 100
+# install and uninstall also run on the Python that macOS ships, which is 3.9.
 target-version = ['py39']
