@@ -111,6 +111,7 @@ uv run test/python-lint.py      # Format the Python files
 ./test/shellcheck-run.sh        # Check the shell scripts
 ./test/install-docker.sh        # Test install and uninstall in containers
 python3 test/test_repo_upsert.py
+python3 test/test_convert.py
 ```
 
 GitLab CI runs all of these on every branch.

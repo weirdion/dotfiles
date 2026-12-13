@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Converts videos to WebM (VP9 and Opus) in two passes, next to the original.
+
+The original is kept.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def convert(source: Path, crf: int, audio_bitrate: str) -> None:
+    target = source.with_suffix(".webm")
+    if not source.is_file():
+        raise ValueError("file not found")
+    # Checked here because ffmpeg finds out only after the long first pass, and then exits with 0.
+    if target.exists():
+        raise ValueError(f"{target} already exists")
+
+    # A failed conversion must not leave a file that looks finished.
+    partial = target.with_name(f"{target.name}.part")
+    with tempfile.TemporaryDirectory() as logs:
+        # fmt: off
+        common = [
+            "ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-stats",
+            "-i", str(source),
+            "-c:v", "libvpx-vp9",
+            "-crf", str(crf), "-b:v", "0",  # constant quality
+            "-row-mt", "1", "-tile-columns", "2", "-tile-rows", "1",
+            "-passlogfile", str(Path(logs) / "pass"),
+        ]
+        first = ["-pass", "1", "-speed", "4", "-an", "-f", "null", os.devnull]
+        second = [
+            "-pass", "2", "-speed", "2",
+            "-auto-alt-ref", "1", "-lag-in-frames", "25",
+            "-c:a", "libopus", "-b:a", audio_bitrate, "-ac", "2",
+            "-f", "webm", str(partial),
+        ]
+        # fmt: on
+        try:
+            subprocess.run([*common, *first], check=True)
+            subprocess.run([*common, *second], check=True)
+            partial.rename(target)
+        finally:
+            if partial.exists():
+                partial.unlink()
+    print(f"Created {target}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Convert videos to WebM (VP9 and Opus).")
+    parser.add_argument("files", nargs="+", type=Path, help="videos to convert")
+    parser.add_argument(
+        "--crf", type=int, default=28, help="0 to 63, lower is better quality (default: 28)"
+    )
+    parser.add_argument("--audio-bitrate", default="160k", help="for example 128k (default: 160k)")
+    args = parser.parse_args()
+
+    if not 0 <= args.crf <= 63:
+        parser.error("the CRF must be from 0 to 63")
+    if shutil.which("ffmpeg") is None:
+        print("ffmpeg is not installed. On macOS: brew install ffmpeg", file=sys.stderr)
+        return 1
+
+    failed = False
+    for source in args.files:
+        print(f"Converting {source}")
+        try:
+            convert(source, args.crf, args.audio_bitrate)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"Error: {source}: {error}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

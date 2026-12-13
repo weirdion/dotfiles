@@ -32,6 +32,7 @@ lint:
     - ./test/shellcheck-run.sh
     - uv run test/python-lint.py
     - python3 test/test_repo_upsert.py
+    - python3 test/test_convert.py
 
 # The same command as on a developer's machine, so the job needs a Docker daemon of its own.
 install:

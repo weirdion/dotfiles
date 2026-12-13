@@ -16,8 +16,7 @@ The installer work is in the
   a GitHub credential stored on GitLab.
 - **Commit the untracked `bin/` scripts**, each after a check for home paths and secrets,
   and list them in the README.
-  - `ariaGet` and `convertToWebP` are not formatted, so CI would fail. Run `uv run test/python-lint.py`
-    after you stage them.
+  - `ariaGet` is not formatted, so CI would fail. Run `uv run test/python-lint.py` after you stage it.
   - `packageCheck` has a home path in its shebang. It needs `requests` and `beautifulsoup4`, which
     are not in `pyproject.toml` on `main` (see the stash). With uv, the script can declare them itself
     (`uv run --script`), which also removes the path. The README already lists it.
