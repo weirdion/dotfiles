@@ -1,0 +1,19 @@
+# Session log
+
+Live state, newest first. Read the top first and write the top last. If a later session proves an
+entry wrong, mark it superseded and keep it.
+
+---
+
+## 2026-12-13: Steer adopted, Amazon Q removed
+
+- **Step 1:** added `CLAUDE.md` and `.agents/`. This repo now owns the plan: steps 2 to 7 are in the
+  backlog, and steps 8 to 15 are in the reorganization plan. The three open GitHub issues are copied
+  into the backlog.
+- **Step 5:** removed the Amazon Q blocks. New interactive zsh and bash shells, with and without a
+  terminal, no longer print the "Q CLI is now Kiro CLI" warning.
+- **Uncommitted on purpose:** the Kiro and Antigravity lines in `.zshrc` and `.bashrc`, until step 13.
+  The six untracked `bin/` scripts wait for step 6.
+- **Waiting for the operator:** approval to close GitHub issues 1, 2 and 4 with a comment, and to
+  push. Also the scope of the wider rethink, before step 10.
+- **Next:** step 2 (`setopt monitor`), then the `$MACHINE` order and step 3 (`repoUpsert`).
