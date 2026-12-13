@@ -7,4 +7,4 @@ alias lsblk='diskutil list'
 alias md5sum="md5"
 alias sha1sum="shasum"
 alias ls='ls -ahl -G'
-alias grep='grep -G'
+alias grep='grep --color=auto'
