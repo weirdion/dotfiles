@@ -18,6 +18,17 @@ the drift that the manifest was for, without needing a newer Python than the one
 
 **Revisit if:** many more apps are added, or Windows is.
 
+## 2026-12-13: The rc files are local and load the repo's files
+
+**Decision:** `~/.zshrc`, `~/.zshenv` and `~/.bashrc` are local files with one line from `install`. The
+line goes above an app's "post block", or at the end. The other dotfiles stay links.
+
+**Why:** installers append to the rc files, and through a link they edited this public repo. At the
+end, our settings win over the defaults that a new machine comes with. `~/.p10k.zsh` can stay a link:
+`p10k configure` deletes the link and writes a local file, so it does not write into the repo.
+
+**Cost:** the local lines are not versioned. On a new machine each app adds its own again.
+
 ## 2026-12-13: GPG is optional, and signing needs a usable key
 
 **Decision:** `install` turns on `commit.gpgsign` only when it finds a key that can sign now. Without

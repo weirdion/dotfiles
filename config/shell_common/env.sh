@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-DOTFILES_DIR="$HOME/workspace/dotfiles"
+# The local rc files set this. The default is for a machine that still links to the repo's files.
+DOTFILES_DIR="${DOTFILES_DIR:-$HOME/workspace/dotfiles}"
 
 # Do shell_work first to not allow any overrides
 workScriptDir="$DOTFILES_DIR/config/shell_work"

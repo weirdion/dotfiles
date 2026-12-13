@@ -36,7 +36,7 @@ source $ZSH/oh-my-zsh.sh
 test -e "${HOME}/.iterm2_shell_integration.zsh" && source "${HOME}/.iterm2_shell_integration.zsh"
 
 # personal configs
-export DOTFILES_DIR="$HOME/workspace/dotfiles"
+export DOTFILES_DIR="${DOTFILES_DIR:-$HOME/workspace/dotfiles}"
 source "$DOTFILES_DIR/config/shell_common/env.sh"
 
 [ -f $HOME/.p10k.zsh ] && source $HOME/.p10k.zsh

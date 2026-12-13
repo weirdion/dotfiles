@@ -22,7 +22,7 @@ use it: [README.md](../README.md).
   hostnames, tokens, work config, or names of private projects. *Why:* a later delete does not
   remove anything from public history.
 - LOCAL: **The working tree is the operator's live shell.** `~/.zshrc`, `~/.zshenv`, `~/.bashrc`
-  and `~/bin` link into it, so an edit or a branch switch takes effect in the next shell. After an
+  and `~/bin` link to it or load files from it, so an edit or a branch switch takes effect in the next shell. After an
   rc change, start new shells and read their output: `zsh -i -c exit`, `zsh -c 'echo ok'`,
   `bash -i -c exit`. If a change moves or renames a linked file, work in a separate worktree.
   *Why:* a broken rc file breaks every terminal, including the agent's own shell.

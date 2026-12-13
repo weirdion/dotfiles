@@ -43,7 +43,8 @@ cd ~/workspace/dotfiles
 The installer will:
 - Back up your existing configs (adds `.backup` suffix, and never replaces an older backup)
 - Install Oh My Zsh and plugins
-- Set up symlinks for all the dotfiles
+- Add one line to `~/.zshrc`, `~/.zshenv` and `~/.bashrc` that loads the file from this repo, and keep the rest of each file
+- Set up symlinks for the other dotfiles
 - Configure Git (it'll ask for your email)
 - Set up GPG signing if you have it
 
@@ -59,7 +60,7 @@ Install/setup utility
 options:
   -h, --help  show this help message and exit
   --zsh       Setup oh-my-zsh, plugins and themes
-  --symlinks  Create symlinks for dotfiles and bin
+  --symlinks  Set up the local rc files and the symlinks
   --gpg       Configure GPG agent and pinentry
   --git       Configure Git and GPG signing
   --all       Run all tasks (default if no flags are provided)
@@ -94,10 +95,11 @@ If you want to undo everything:
 ./uninstall
 ```
 
-This removes the symlinks and oh-my-zsh, and restores your original files from their newest backup. Your `~/.gitconfig` stays, without the aliases from this repo.
+This removes the symlinks, the line in your rc files and oh-my-zsh, and restores your original files from their newest backup. Your `~/.gitconfig` stays, without the aliases from this repo.
 
 ## Customization
 
+- Settings for one machine, and the lines that app installers add, go in the local `~/.zshrc`, `~/.zshenv` or `~/.bashrc`. They stay out of this repo
 - Add work stuff to `config/shell_work/` (git ignored)
 - Platform-specific aliases go in `config/shell_common/darwin.aliases.sh` or `linux.aliases.sh`
 - Toss new scripts in `bin/` (included in path)

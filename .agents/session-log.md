@@ -5,6 +5,18 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): Local rc files built
+
+- **Step 3 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done in the repo,**
+  tested in Docker and on macOS (28 tests). One known bug is left: `setopt monitor` (backlog).
+- **The operator's machine is not migrated.** Its rc files are still links, and the Kiro and
+  Antigravity lines are still uncommitted. Do not run `install` there before step 4.
+- `grep` has color again on macOS.
+- **Not yet verified:** the CI step on GitHub.
+- **Waiting for the operator:** step 4, with them present. Approval to push, and to close GitHub issues
+  1, 2 and 4.
+- **Next:** step 4.
+
 ## 2026-12-13 (later): Installer fixed
 
 - **Step 2 of the [safe-installs plan](initiatives/2026-12-13-safe-installs.md) is done.** The Docker

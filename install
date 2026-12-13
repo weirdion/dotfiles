@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -20,15 +21,20 @@ from setup_common import (  # noqa: E402
     P10K_LINK,
     P10K_STYLES,
     REPO,
+    SOURCED,
     ZSH_DIR,
     back_up,
+    find_source_line,
     finish,
     points_into_repo,
     print_done,
     print_info,
     print_title,
     print_warning,
+    read_lines,
     report_problem,
+    source_line,
+    write_lines,
 )
 
 ZSH_PLUGINS = [
@@ -100,6 +106,44 @@ def create_link(source: Path, destination: Path, replace: bool = False) -> None:
         report_problem(f"Failed to link {destination} to {source}: {err}")
 
 
+def source_from(source: str, destination: Path) -> None:
+    """
+    Make destination a local file that loads the repo's file. Every other line in it stays, in
+    order.
+    """
+    if destination.is_symlink() and not points_into_repo(destination) and destination.exists():
+        report_problem(
+            f"{destination} links to {os.readlink(destination)}, outside this repo. Not changed."
+        )
+        return
+
+    wanted = source_line(source) + "\n"
+    try:
+        # A link into this repo is what older versions of install made. It has no lines of its own.
+        keep = destination.exists() and not destination.is_symlink()
+        lines = read_lines(destination) if keep else []
+        position = find_source_line(lines, source)
+        if position is not None:
+            if lines[position].rstrip("\r\n") == wanted.rstrip("\n"):
+                print_info(f"{destination} already loads {source}, skipping.")
+                return
+            lines[position] = wanted
+        else:
+            # Apps mark lines that must come last as a "post block". Ours goes above those, and
+            # below the rest, so that it wins over the defaults that a new machine comes with.
+            position = next(
+                (i for i, line in enumerate(lines) if re.match(r"#.*\bpost block\b", line)),
+                len(lines),
+            )
+            if position > 0 and not lines[position - 1].endswith("\n"):
+                lines[position - 1] += "\n"
+            lines.insert(position, wanted)
+        write_lines(destination, lines)
+        print_done(f"{destination} loads {source}")
+    except (OSError, UnicodeError) as err:
+        report_problem(f"Failed to change {destination}: {err}")
+
+
 def clone(label: str, url: str, destination: Path) -> None:
     if destination.is_dir():
         print_info(f"{label} already exists, skipping.")
@@ -132,6 +176,8 @@ def do_setup_zsh() -> None:
 
 
 def do_symlinks() -> None:
+    for name, source in SOURCED.items():
+        source_from(source, HOME / name)
     for name, source in LINKS.items():
         create_link(REPO / source, HOME / name)
 
@@ -236,7 +282,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Install/setup utility")
     parser.add_argument("--zsh", action="store_true", help="Setup oh-my-zsh, plugins and themes")
     parser.add_argument(
-        "--symlinks", action="store_true", help="Create symlinks for dotfiles and bin"
+        "--symlinks", action="store_true", help="Set up the local rc files and the symlinks"
     )
     parser.add_argument("--gpg", action="store_true", help="Configure GPG agent and pinentry")
     parser.add_argument("--git", action="store_true", help="Configure Git and GPG signing")
@@ -254,7 +300,7 @@ def main() -> int:
         print_title("\nSetting up oh-my-zsh, plugins and themes")
         do_setup_zsh()
     if run_all or args.symlinks:
-        print_title("\nCreating symlinks")
+        print_title("\nSetting up rc files and symlinks")
         do_symlinks()
     if run_all or args.gpg:
         print_title("\nConfiguring gpg")

@@ -35,6 +35,16 @@ EXISTING_LINKS = {
 }
 
 
+RC_FILES = (".bashrc", ".zshenv", ".zshrc")
+
+# What Kiro CLI does to an rc file, without the parts that need Kiro.
+PRE_LINES = "# An app pre block. Keep at the top of this file.\nexport APP_PRE=yes\n"
+POST_LINES = (
+    "# An app post block. Keep at the bottom of this file.\n"
+    "export APP_POST=$DOTFILES_DIR\n\n# Added by another app\nexport LAST=yes"
+)
+
+
 def tracked_files() -> list[str]:
     """Tracked files in a checkout, or every file in the copy that install-docker.sh unpacks."""
     if (SOURCE / ".git").exists():
@@ -198,6 +208,48 @@ class NewMachine(InstallTest):
         self.assertEqual((self.home / ".vimrc").read_text(), "mine\n")
         self.assertTrue((self.home / ".zshrc").exists(), "one problem stopped the other links")
 
+    def test_rc_files_that_were_there_keep_their_lines(self) -> None:
+        for name in RC_FILES:
+            (self.home / name).write_text(PRE_LINES + POST_LINES)
+            (self.home / name).chmod(0o640)
+        self.machine.install("--zsh", "--symlinks", answers="1\n")
+        for name in RC_FILES:
+            text = (self.home / name).read_text()
+            middle = text[len(PRE_LINES) : -len(POST_LINES)]
+            self.assertEqual(text, PRE_LINES + middle + POST_LINES)
+            self.assertRegex(middle, rf"\Aexport DOTFILES_DIR=.*{name}\"\n\Z")
+            self.assertEqual((self.home / name).stat().st_mode & 0o777, 0o640)
+        self.assertEqual(list(self.home.glob(".*.backup*")), [])
+        self.assert_shells_work()
+        for shell in ("zsh", "bash"):
+            output, _ = self.machine.terminal(shell, 'echo "$APP_PRE $APP_POST $LAST"')
+            self.assertIn(f"yes {self.repo} yes", output)
+
+    def test_rc_file_without_a_last_newline(self) -> None:
+        (self.home / ".zshrc").write_bytes(b"# caf\xe9 not UTF-8\r\nalias mine=ls")
+        self.machine.install("--symlinks", answers="1\n")
+        content = (self.home / ".zshrc").read_bytes()
+        self.assertTrue(content.startswith(b"# caf\xe9 not UTF-8\r\nalias mine=ls\nexport DOT"))
+
+    def test_rc_link_to_something_else_is_kept(self) -> None:
+        (self.home / "other").write_text("# mine\n")
+        (self.home / ".zshrc").symlink_to(self.home / "other")
+        with self.assertRaisesRegex(AssertionError, r"(?s)exited 1.*outside this repo"):
+            self.machine.install("--symlinks", answers="1\n")
+        self.assertTrue((self.home / ".zshrc").is_symlink())
+        self.assertEqual((self.home / "other").read_text(), "# mine\n")
+
+    def test_repo_in_another_folder(self) -> None:
+        """The shells work wherever the repo is, and after it moves."""
+        self.machine.install("--zsh", "--symlinks", answers="1\n")
+        for folder in ("my code/dot files", "elsewhere"):
+            moved = self.home / folder
+            moved.parent.mkdir(exist_ok=True)
+            self.repo = self.machine.repo = self.machine.repo.rename(moved)
+            self.machine.install("--symlinks", answers="1\n")
+            self.assertEqual((self.home / ".zshrc").read_text().count("source"), 1)
+            self.assert_shells_work()
+
 
 class Signing(InstallTest):
     """GPG is optional. Commits must work with and without it."""
@@ -271,6 +323,14 @@ class ExistingMachine(InstallTest):
         self.assert_shells_work()
         self.assertEqual(snapshot(self.repo), before, "the install changed the repo")
         self.assertEqual(list(self.home.glob(".*.backup*")), [])
+        for name in RC_FILES:
+            self.assertFalse((self.home / name).is_symlink(), f"{name} is still a link")
+
+    def test_second_reinstall_changes_nothing(self) -> None:
+        self.machine.install("--symlinks", answers="n\n")
+        before = {name: (self.home / name).stat() for name in RC_FILES}
+        self.machine.install("--symlinks", answers="n\n")
+        self.assertEqual({name: (self.home / name).stat() for name in RC_FILES}, before)
 
     def test_dead_link_is_repaired(self) -> None:
         link = self.home / ".vimrc"
@@ -279,11 +339,10 @@ class ExistingMachine(InstallTest):
         self.machine.install("--symlinks", answers="n\n")
         self.assertTrue(link.exists(), ".vimrc is still a dead link")
 
-    @unittest.expectedFailure
     def test_app_lines_stay_out_of_the_repo(self) -> None:
         self.machine.install("--symlinks", answers="n\n")
         before = snapshot(self.repo)
-        for name in (".zshrc", ".zshenv", ".bashrc"):
+        for name in RC_FILES:
             with (self.home / name).open("a") as file:
                 file.write("# added by an app\n")
         self.assertEqual(snapshot(self.repo), before)
@@ -297,6 +356,20 @@ class Uninstall(InstallTest):
         for name in EXISTING_LINKS:
             self.assertFalse(os.path.lexists(self.home / name), f"{name} is still there")
         self.assertEqual(snapshot(self.repo), before)
+
+    def test_local_rc_files_are_removed(self) -> None:
+        self.machine.install("--symlinks", answers="1\n")
+        self.machine.uninstall()
+        for name in RC_FILES:
+            self.assertFalse(os.path.lexists(self.home / name), f"{name} is still there")
+
+    def test_app_lines_are_kept(self) -> None:
+        for name in RC_FILES:
+            (self.home / name).write_text(PRE_LINES + POST_LINES)
+        self.machine.install("--symlinks", answers="1\n")
+        self.machine.uninstall()
+        for name in RC_FILES:
+            self.assertEqual((self.home / name).read_text(), PRE_LINES + POST_LINES)
 
     def test_links_to_something_else_are_kept(self) -> None:
         (self.home / "other").write_text("mine\n")

@@ -3,6 +3,10 @@
 from __future__ import annotations  # The Python that macOS ships is 3.9.
 
 import os
+import re
+import shlex
+import stat
+import tempfile
 from pathlib import Path
 
 # The repo is where this file is, whatever folder the script is run from.
@@ -11,12 +15,16 @@ HOME = Path(os.environ["HOME"])
 ZSH_DIR = HOME / ".oh-my-zsh"
 GIT_ALIASES = REPO / "config/gitconfig.aliases"
 
-# Path in the home folder -> path in the repo.
-LINKS = {
-    "bin": "bin",
+# Path in the home folder -> path in the repo. App installers append lines to these files. So each
+# is a local file with one line that loads the repo's file, and the app lines stay out of the repo.
+SOURCED = {
     ".bashrc": "config/bash/.bashrc",
     ".zshenv": "config/zsh/.zshenv",
     ".zshrc": "config/zsh/.zshrc",
+}
+# The same, for files that only the operator changes. These are links.
+LINKS = {
+    "bin": "bin",
     ".vimrc": "config/.vimrc",
     ".editorconfig": "config/.editorconfig",
     ".homebrew/brew.env": "config/homebrew/brew.env",
@@ -92,3 +100,37 @@ def back_up(path: Path) -> Path:
     path.rename(target)
     print_info(f"{path} found, moved to {target}")
     return target
+
+
+def source_line(source: str) -> str:
+    """The line in a local rc file that loads the repo's file."""
+    return f'export DOTFILES_DIR={shlex.quote(str(REPO))}; source "$DOTFILES_DIR/{source}"'
+
+
+def find_source_line(lines: list[str], source: str) -> int | None:
+    """The position of that line, also when it names an earlier location of the repo."""
+    pattern = re.compile(rf'export DOTFILES_DIR=.*; source "\$DOTFILES_DIR/{re.escape(source)}"\s*')
+    return next((i for i, line in enumerate(lines) if pattern.fullmatch(line)), None)
+
+
+def read_lines(path: Path) -> list[str]:
+    """The lines of a file with their endings, so that writing them back changes nothing."""
+    with path.open(encoding="utf-8", errors="surrogateescape", newline="") as file:
+        return file.read().splitlines(keepends=True)
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    """
+    Replace a file in one step. This never writes through a link: the link itself is replaced, and
+    the file that it points to does not change. A shell that starts meanwhile reads a whole file.
+    """
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
+    handle, temporary = tempfile.mkstemp(prefix=f"{path.name}.", dir=path.parent)
+    try:
+        with open(handle, "w", encoding="utf-8", errors="surrogateescape", newline="") as file:
+            file.writelines(lines)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise

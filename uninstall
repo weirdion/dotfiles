@@ -16,16 +16,56 @@ from setup_common import (  # noqa: E402
     HOME,
     LINKS,
     P10K_LINK,
+    SOURCED,
     ZSH_DIR,
     backups,
+    find_source_line,
     finish,
     points_into_repo,
     print_done,
     print_info,
     print_title,
     print_warning,
+    read_lines,
     report_problem,
+    write_lines,
 )
+
+
+def restore_backup(path: Path) -> None:
+    """Put back the newest backup: what was there before the last install."""
+    # Older installers also backed up their own links, and those are not the operator's files.
+    originals = [
+        backup for backup in backups(path) if not (backup.is_symlink() and points_into_repo(backup))
+    ]
+    if originals:
+        originals[-1].rename(path)
+        print_done(f"{originals[-1]} restored to {path}")
+
+
+def remove_source_line(source: str, path: Path) -> None:
+    """Remove our line from a local rc file. If nothing else is in the file, remove the file."""
+    if path.is_symlink() or not path.exists():
+        remove_link(path)  # A machine that was set up before the rc files were local.
+        return
+    try:
+        lines = read_lines(path)
+        position = find_source_line(lines, source)
+        if position is None:
+            print_info(f"{path} does not load this repo, skipping.")
+            return
+        del lines[position]
+        if "".join(lines).strip():
+            write_lines(path, lines)
+            print_done(f"{path} no longer loads this repo. Its other lines are kept.")
+            for backup in backups(path):
+                print_info(f"An earlier version is in {backup}")
+        else:
+            path.unlink()
+            print_done(f"{path} removed.")
+            restore_backup(path)
+    except (OSError, UnicodeError) as err:
+        report_problem(f"Failed to change {path}: {err}")
 
 
 def remove_link(link: Path) -> None:
@@ -40,14 +80,7 @@ def remove_link(link: Path) -> None:
     try:
         link.unlink()
         print_done(f"Symlink {link} removed.")
-        # The newest backup is what was there before the last install. Older installers also
-        # backed up their own links, and those are not the operator's files.
-        originals = [
-            path for path in backups(link) if not (path.is_symlink() and points_into_repo(path))
-        ]
-        if originals:
-            originals[-1].rename(link)
-            print_done(f"{originals[-1]} restored to {link}")
+        restore_backup(link)
     except OSError as err:
         report_problem(f"Failed to remove {link}: {err}")
 
@@ -72,7 +105,9 @@ def clean_up_git() -> None:
 
 
 def main() -> int:
-    print_title("\nCleaning up symlinks")
+    print_title("\nCleaning up rc files and symlinks")
+    for name, source in SOURCED.items():
+        remove_source_line(source, HOME / name)
     for name in [*LINKS, P10K_LINK]:
         remove_link(HOME / name)
 

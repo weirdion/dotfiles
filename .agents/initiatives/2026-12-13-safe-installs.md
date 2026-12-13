@@ -17,19 +17,17 @@ damage or lose files, and nothing tests it.
    unexpected success and the run fails, so the mark must go in the same change.
 2. **Fix the installer. Done.** The link rules and the shared list are in `setup_common.py` and
    `install`.
-3. **Local rc files.** `~/.zshrc`, `~/.zshenv` and `~/.bashrc` become small local files that source
-   the repo's file.
-   - If the source line is missing, add it. If it is there, change nothing.
-   - Keep every other line in the file, in order. Lines that an app marks as "pre" stay above ours.
-   - Never write through a link. Write a temporary file beside it, then rename it over the link.
-   - Decide here whether `~/.p10k.zsh` stays a link: `p10k configure` writes to it.
-   - `shell_common/env.sh` and the rc files hardcode `~/workspace/dotfiles`. `install` works from any
-     folder, but the shells do not. The source line is the place to fix that.
-   - Check whether the `~/bin` link is still needed. The repo's `bin/` is already on `PATH`.
+3. **Local rc files. Done.** `install` adds one line to `~/.zshrc`, `~/.zshenv` and `~/.bashrc`, and
+   keeps the rest. The rules are in `source_from` in `install` and `write_lines` in `setup_common.py`.
+   The repo can now be in any folder.
 4. **The operator's machine, with the operator present.** Show the plan and get a yes first. Back up
    the links and the uncommitted rc lines, and write down the rollback commands. Keep one working
    terminal open until new zsh and bash shells start cleanly. The Kiro and Antigravity lines move to
    the local files.
+   - `install` does not copy those lines, because it cannot tell them from the operator's own edits.
+     Put them in the local files first, then remove them from the repo's files.
+   - Ask whether to drop the `~/bin` link. The repo's `bin/` is already on `PATH` in interactive
+     shells, and an app that writes to `~/bin` writes into this repo.
 
 ## Limits
 
