@@ -32,7 +32,11 @@ use it: [README.md](../README.md).
   tests the tracked files as they are in the working tree, so stage a new file first. *Why:* it
   checks new and existing installs without touching the live home folder.
 - LOCAL: **Ask before every push and every forge write.** *Why:* a push reaches two public forges
-  at once, and runs CI on GitHub.
+  at once.
+- LOCAL: **Push a branch to GitLab first, and merge to `main` after its pipeline passes.** CI runs only
+  on GitLab, for every branch. `git push origin` also sends the branch to GitHub, so name the GitLab
+  address. Merge with a fast-forward, without a merge request: they are off in this project. *Why:* a
+  commit that fails CI on `main` is already on both forges.
 
 ## Session end
 

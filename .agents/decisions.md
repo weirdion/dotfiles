@@ -5,6 +5,15 @@ revises it.
 
 ---
 
+## 2026-12-13: CI runs on GitLab, with uv
+
+**Decision:** the pipeline is `.gitlab-ci.yml`, and the GitHub workflow is gone. uv replaces Poetry.
+The lint job runs on Alpine. The install test keeps a Debian container.
+
+**Why:** GitLab is the primary, so a commit is checked there before the mirror has it. The install test
+stands in for a real Linux machine, and Alpine has a different C library and different basic tools.
+Images are pinned by digest, and uv skips releases newer than 14 days.
+
 ## 2026-12-13: Fix the installer instead of reorganizing by app
 
 **Decision:** The "reorganize by app" plan is replaced by the

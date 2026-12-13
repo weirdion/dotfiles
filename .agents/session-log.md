@@ -5,6 +5,14 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): CI moved to GitLab
+
+- The pipeline runs on GitLab for every branch, with uv instead of Poetry. The GitHub workflow is
+  removed. Merge requests are off in the GitLab project, so there is none for this work.
+- The `repoUpsert` fix is on `main` on both forges. GitHub issues 1, 2 and 4 are closed, and two of the
+  three stashes are dropped.
+- **Next:** the untracked `bin/` scripts (backlog).
+
 ## 2026-12-13 (later): Merged, `repoUpsert` fixed
 
 - The safe-installs work is on `main` on both forges, and CI passed there.

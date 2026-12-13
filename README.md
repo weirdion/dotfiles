@@ -24,7 +24,7 @@ dotfiles/
 │   ├── shell_work/        # Work-specific configs (empty by default)
 │   ├── gitconfig.aliases  # Git shortcuts I actually use
 │   └── .editorconfig      # editorconfig for IDEs to pick up globally
-├── test/                  # Linting scripts
+├── test/                  # Lint and install tests
 ├── install                # Python installer script
 ├── setup_common.py        # What install and uninstall share, such as the list of links
 └── uninstall              # Clean removal
@@ -103,6 +103,17 @@ This removes the symlinks, the line in your rc files and oh-my-zsh, and restores
 - Add work stuff to `config/shell_work/` (git ignored)
 - Platform-specific aliases go in `config/shell_common/darwin.aliases.sh` or `linux.aliases.sh`
 - Toss new scripts in `bin/` (included in path), then run `./install --symlinks` to link them into `~/bin`
+
+## Development
+
+```bash
+uv run test/python-lint.py      # Format the Python files
+./test/shellcheck-run.sh        # Check the shell scripts
+./test/install-docker.sh        # Test install and uninstall in containers
+python3 test/test_repo_upsert.py
+```
+
+GitLab CI runs all of these on every branch.
 
 ## Requirements
 

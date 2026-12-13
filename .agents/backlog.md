@@ -16,20 +16,18 @@ The installer work is in the
   a GitHub credential stored on GitLab.
 - **Commit the untracked `bin/` scripts**, each after a check for home paths and secrets,
   and list them in the README.
-  - `ariaGet` and `convertToWebP` fail `black --check`, so CI would fail.
+  - `ariaGet` and `convertToWebP` are not formatted, so CI would fail. Run `uv run test/python-lint.py`
+    after you stage them.
   - `packageCheck` has a home path in its shebang. It needs `requests` and `beautifulsoup4`, which
-    are not in `pyproject.toml` on `main` (see the newest stash). The README already lists it.
+    are not in `pyproject.toml` on `main` (see the stash). With uv, the script can declare them itself
+    (`uv run --script`), which also removes the path. The README already lists it.
   - `stitchVideos` starts with `#!/bin/bash`, so `test/shellcheck-run.sh` skips it.
   - `removeFirstXSeconds` always removes 60 seconds, with no argument for it, and deletes the
     original file.
-- **Three stashes** (Dec 2023 GPG installer, Jan 2025 rc and p10k tweaks, Apr 2025 poetry
-  dependencies for `packageCheck`). Show the operator what each does and whether it still applies,
-  then commit or drop it as they decide.
-- **`black` checks only `bin/`.** `install`, `uninstall` and `test/` are not checked. `pyproject.toml`
-  requires Python 3.13 but sets `black` to target `py39`.
+- **One stash is left** (Apr 2025). It holds the packages that `packageCheck` needs. Drop it when that
+  script is committed.
 - **README:** bring it in line with what exists, after the safe-installs work: the scripts,
   `repoUpsert`, the tests, and where app lines go.
-- **CI exists only on GitHub,** while GitLab is primary. The operator decides where it should live.
 
 ## Later
 
