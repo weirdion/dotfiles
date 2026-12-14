@@ -25,9 +25,8 @@ Images are pinned by digest, and uv skips releases newer than 14 days.
 
 ## 2026-12-13: Fix the installer instead of reorganizing by app
 
-**Decision:** The "reorganize by app" plan is replaced by the
-[safe-installs plan](initiatives/2026-12-13-safe-installs.md). There is no manifest file and no move
-to one folder per app. Docker stays, as the way to test installs locally and in CI.
+**Decision:** There is no manifest file and no move to one folder per app. Docker is the way to test
+installs locally and in CI.
 
 **Why:** a check against the code showed that zsh, bash and Homebrew already have folders, and that
 moving the other three files fixes no bug. Moving `gitconfig.aliases` would also break every
@@ -47,7 +46,7 @@ the drift that the manifest was for, without needing a newer Python than the one
 
 **Decision:** `install` links each script in `bin/` into a local `~/bin`, and removes the links to
 scripts that are gone. If `~/bin` has its own program with the same name, `install` keeps it and
-reports it. The repo's `bin/` also stays on `PATH`. The operator proposed this.
+reports it. The repo's `bin/` also stays on `PATH`.
 
 **Why:** through a link to the whole folder, every program that an app installs in `~/bin` landed in
 this public repo. Dropping `~/bin` would break anything that calls a script by that path.
@@ -91,7 +90,7 @@ which lines `install` wrote.
 
 ## 2026-12-13: Keep the stack while the installer changes
 
-**Decision:** oh-my-zsh, Powerlevel10k and the Python `install` stay during the safe-installs work.
+**Decision:** oh-my-zsh, Powerlevel10k and the Python `install` stay while the installer is being fixed.
 Whether to replace them is a separate item in [backlog.md](backlog.md).
 
 **Why:** changing the installer and the tools together would hide which change broke a shell.
@@ -107,6 +106,6 @@ is read at boot, and issues were not.
 ## 2025-11-15: GitLab is primary, GitHub is the mirror
 
 **Decision:** GitLab is the source of truth. `origin` fetches from GitLab and pushes to both
-forges. A commit that exists only on GitHub is drift. The operator confirmed this on 2026-12-13.
+forges. A commit that exists only on GitHub is drift.
 
 **Why:** GitLab is the platform in daily use. GitHub is kept for visibility.
