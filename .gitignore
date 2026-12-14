@@ -305,3 +305,6 @@ pyrightconfig.json
 
 config/shell_work/*
 !config/shell_work/.gitkeep
+
+# Agent notes that must stay on this device
+.agents/local/
