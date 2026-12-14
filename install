@@ -32,6 +32,7 @@ from setup_common import (  # noqa: E402
     print_info,
     print_title,
     print_warning,
+    prompt_yes_no,
     read_lines,
     report_problem,
     source_line,
@@ -69,12 +70,6 @@ GIT_SETTINGS = {
     "rerere.autoupdate": "true",
     "include.path": str(GIT_ALIASES),
 }
-
-
-def prompt_yes_no(question: str) -> bool:
-    while (answer := input(f"{question} (y/n): ").lower()) not in {"y", "yes", "n", "no"}:
-        print_warning("Invalid input.")
-    return answer[0] == "y"
 
 
 def create_link(source: Path, destination: Path, replace: bool = False) -> None:

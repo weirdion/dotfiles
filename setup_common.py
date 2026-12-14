@@ -61,6 +61,12 @@ def print_warning(message: str) -> None:
     print(f"{COLOR_YELLOW}{message}{COLOR_NONE}")
 
 
+def prompt_yes_no(question: str) -> bool:
+    while (answer := input(f"{question} (y/n): ").lower()) not in {"y", "yes", "n", "no"}:
+        print_warning("Invalid input.")
+    return answer[0] == "y"
+
+
 def report_problem(message: str) -> None:
     """Print an error and make the script exit with a failure when it ends."""
     print(f"{COLOR_RED}{message}{COLOR_NONE}")

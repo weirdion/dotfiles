@@ -10,7 +10,7 @@ entry wrong, mark it superseded and keep it.
 - The README describes every script, the local rc files and the development setup.
 - The agent ran `uninstall -h` on the operator's machine to check the README. `uninstall` ignored
   its arguments, so it removed the setup. `install --zsh --symlinks` and the git include put it back.
-  `uninstall` now rejects options and has `-h`, with a test.
+  `uninstall` now rejects options, has `-h`, and asks before it removes anything, with tests.
 - **Next:** the operator decides on the GitLab push mirror (backlog), then the stack.
 
 ## 2026-12-13 (later): Convert scripts

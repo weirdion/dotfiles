@@ -106,9 +106,7 @@ If you want to undo everything:
 ./uninstall
 ```
 
-It starts right away, without asking.
-
-This removes the symlinks, the line in your rc files and oh-my-zsh, and restores your original files from their newest backup. Your `~/.gitconfig` stays, without the aliases from this repo.
+It asks first. This removes the symlinks, the line in your rc files and oh-my-zsh, and restores your original files from their newest backup. Your `~/.gitconfig` stays, without the aliases from this repo.
 
 ## Customization
 

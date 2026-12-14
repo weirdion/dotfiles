@@ -110,7 +110,7 @@ class Machine:
         )
 
     def uninstall(self) -> str:
-        return self.run(sys.executable, str(self.repo / "uninstall"))
+        return self.run(sys.executable, str(self.repo / "uninstall"), answers="y\n")
 
     def terminal(self, shell: str, command: str) -> tuple[str, str]:
         """Run a command in an interactive shell on a real terminal. Returns stdout and stderr."""
@@ -421,6 +421,22 @@ class Uninstall(InstallTest):
                     capture_output=True,
                 )
                 self.assertEqual(result.returncode, code)
+                self.assertEqual((snapshot(self.home), sorted(os.listdir(self.home))), before)
+
+    def test_without_a_yes_nothing_is_removed(self) -> None:
+        self.machine.set_up_like_before()
+        before = snapshot(self.home), sorted(os.listdir(self.home))
+        for answer in ("n\n", "", "\n"):
+            with self.subTest(answer=answer):
+                result = subprocess.run(
+                    [sys.executable, str(self.repo / "uninstall")],
+                    input=answer,
+                    env=self.machine.env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Nothing was changed", result.stdout)
                 self.assertEqual((snapshot(self.home), sorted(os.listdir(self.home))), before)
 
     def test_links_are_removed_and_the_repo_is_kept(self) -> None:

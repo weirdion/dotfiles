@@ -28,6 +28,7 @@ from setup_common import (  # noqa: E402
     print_info,
     print_title,
     print_warning,
+    prompt_yes_no,
     read_lines,
     report_problem,
     write_lines,
@@ -129,9 +130,17 @@ def clean_up_git() -> None:
 def main() -> int:
     # There are no options. This is here so that -h, or a typo, does not start the removal.
     argparse.ArgumentParser(
-        description="Remove what install set up, oh-my-zsh included, and restore the backups. "
-        "This starts at once, without a question."
+        description="Remove what install set up, oh-my-zsh included, and restore the backups."
     ).parse_args()
+
+    print_warning(f"This removes the dotfiles setup from {HOME}, and deletes {ZSH_DIR}.")
+    try:
+        confirmed = prompt_yes_no("Do you want to continue?")
+    except EOFError:  # No terminal and no answer.
+        confirmed = False
+    if not confirmed:
+        print_info("\nNothing was changed.")
+        return 1
 
     print_title("\nCleaning up rc files and symlinks")
     for name, source in SOURCED.items():
