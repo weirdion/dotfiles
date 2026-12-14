@@ -6,6 +6,8 @@ Run it with test/install-docker.sh. A known bug is marked expectedFailure: when 
 remove the mark, because an unexpected success fails the run.
 """
 
+from __future__ import annotations  # The Python that macOS ships is 3.9.
+
 import os
 import pty
 import shutil
@@ -76,6 +78,8 @@ class Machine:
             "TERM": "xterm-256color",
             "LANG": "C.UTF-8",
             "GIT_CONFIG_NOSYSTEM": "1",
+            # The Python that macOS ships keeps its cache in the home folder.
+            "PYTHONDONTWRITEBYTECODE": "1",
         }
 
     def close(self) -> None:
@@ -406,6 +410,19 @@ class ExistingMachine(InstallTest):
 
 
 class Uninstall(InstallTest):
+    def test_an_option_removes_nothing(self) -> None:
+        self.machine.set_up_like_before()
+        before = snapshot(self.home), sorted(os.listdir(self.home))
+        for option, code in (("-h", 0), ("--dry-run", 2)):
+            with self.subTest(option=option):
+                result = subprocess.run(
+                    [sys.executable, str(self.repo / "uninstall"), option],
+                    env=self.machine.env,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, code)
+                self.assertEqual((snapshot(self.home), sorted(os.listdir(self.home))), before)
+
     def test_links_are_removed_and_the_repo_is_kept(self) -> None:
         self.machine.set_up_like_before()
         before = snapshot(self.repo)
