@@ -5,13 +5,20 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): Convert scripts
+
+- All four `convertTo*` scripts keep the original unless `-rm` is given, and never replace another file.
+  `convertToWebm` has no `-rm`. `test/test_convert.py` covers this. `convertToMkv` uses Opus, because
+  the Homebrew ffmpeg has no libvorbis.
+- The operator dropped the other untracked scripts and the last stash.
+- **Next:** the README item in the backlog.
+
 ## 2026-12-13 (later): CI moved to GitLab
 
 - The pipeline runs on GitLab for every branch, with uv instead of Poetry. The GitHub workflow is
   removed. Merge requests are off in the GitLab project, so there is none for this work.
 - The `repoUpsert` fix is on `main` on both forges. GitHub issues 1, 2 and 4 are closed, and two of the
   three stashes are dropped.
-- **Next:** the untracked `bin/` scripts (backlog).
 
 ## 2026-12-13 (later): Merged, `repoUpsert` fixed
 
@@ -21,7 +28,6 @@ entry wrong, mark it superseded and keep it.
 - **Corrected:** the backlog said that a push to GitLab first would keep GitHub from getting ahead.
   A test showed that git goes on to GitHub after GitLab refuses. The backlog has the real options.
 - **Waiting for the operator:** approval to push this branch, and to close GitHub issues 1, 2 and 4.
-- **Next:** the untracked `bin/` scripts (backlog).
 
 ## 2026-12-13 (later): Reviewed before the first push
 

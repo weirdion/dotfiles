@@ -14,17 +14,6 @@ The installer work is in the
   fails, in any order. So the mirror can get ahead of the primary. A push mirror on GitLab would
   prevent it, because then only GitLab writes to GitHub. The operator decides whether that is worth
   a GitHub credential stored on GitLab.
-- **Commit the untracked `bin/` scripts**, each after a check for home paths and secrets,
-  and list them in the README.
-  - `ariaGet` is not formatted, so CI would fail. Run `uv run test/python-lint.py` after you stage it.
-  - `packageCheck` has a home path in its shebang. It needs `requests` and `beautifulsoup4`, which
-    are not in `pyproject.toml` on `main` (see the stash). With uv, the script can declare them itself
-    (`uv run --script`), which also removes the path. The README already lists it.
-  - `stitchVideos` starts with `#!/bin/bash`, so `test/shellcheck-run.sh` skips it.
-  - `removeFirstXSeconds` always removes 60 seconds, with no argument for it, and deletes the
-    original file.
-- **One stash is left** (Apr 2025). It holds the packages that `packageCheck` needs. Drop it when that
-  script is committed.
 - **README:** bring it in line with what exists, after the safe-installs work: the scripts,
   `repoUpsert`, the tests, and where app lines go.
 

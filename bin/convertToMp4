@@ -1,79 +1,86 @@
 #!/usr/bin/env python3
+"""Converts videos to MP4 (H.264 and AAC), next to the original.
 
-import os
+Metadata, chapters and cover art are removed. On macOS the hardware encoder is used.
+"""
+
+import argparse
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 
-def convert_to_mp4(input_file):
-    # Create the new and final filenames
-    base_name = os.path.splitext(input_file)[0]
-    new_name = f"{base_name}-tmp.mp4"
-    final_name = f"{base_name}.mp4"
-
-    _base_command = ["ffmpeg", "-y", "-i", input_file]
-
-    if sys.platform == "darwin":
-        # fmt: off
-        _encoder_opts = [
-            "-c:v", "h264_videotoolbox",  # hardware-accelerated H.264 encoding on macOS
-            "-q:v", "60",  # quality 0-100, ~60 (higher = better quality)
-        ]
-    else:
-        # fmt: off
-        _encoder_opts = [
-            "-c:v", "libx264",
-            "-crf", "23", # balance Constant Rate Factor (CRF) quality and file size
-            "-preset", "slow", # preset slow for better compression
-        ]
-
+def encoder_options() -> list:
     # fmt: off
-    common_command_end = [
-        "-c:a", "aac",
-        "-b:a", "128k",  # target audio bitrate
-        "-ar", "48k",  # audio sample rate
-        "-ac", "2",  # number of audio channels
-        "-movflags", "+faststart",  # for better streaming support
-        "-map", "0:v",  # map video stream
-        "-map", "0:a?",  # map audio stream if present
-        "-map_metadata", "-1",  # remove metadata
-        "-map_chapters", "-1",  # remove chapters
-        "-loglevel", "error",
-        "-stats",
-        "-hide_banner",
-        new_name,
+    if sys.platform == "darwin":
+        video = ["-c:v", "h264_videotoolbox", "-q:v", "60"]  # 0 to 100, higher is better quality
+    else:
+        video = ["-c:v", "libx264", "-crf", "23", "-preset", "slow"]
+    return [
+        "-map", "0:V", "-map", "0:a?",  # a capital V leaves out cover art, which is a video stream
+        "-map_metadata", "-1", "-map_chapters", "-1",
+        *video,
+        "-c:a", "aac", "-b:a", "128k", "-ar", "48k", "-ac", "2",
+        "-movflags", "+faststart",  # playback can start before the download ends
+        "-f", "mp4",
     ]
+    # fmt: on
 
-    ffmpeg_cmd = _base_command + _encoder_opts + common_command_end
 
+def convert(source: Path, remove: bool) -> None:
+    target = source.with_suffix(".mp4")
+    if not source.is_file():
+        raise ValueError("file not found")
+    in_place = target.exists() and target.samefile(source)
+    if in_place and not remove:
+        raise ValueError("already an .mp4 file, use -rm to replace it")
+    if target.exists() and not in_place:
+        raise ValueError(f"{target} already exists")
+
+    # The original is replaced or removed only after a complete conversion.
+    partial = target.with_name(f"{target.name}.part")
+    # fmt: off
+    command = [
+        "ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-stats",
+        "-i", str(source), *encoder_options(), str(partial),
+    ]
+    # fmt: on
     try:
-        # Run the ffmpeg command
-        subprocess.run(ffmpeg_cmd, check=True)
+        subprocess.run(command, check=True)
+        partial.replace(target)
+    finally:
+        if partial.exists():
+            partial.unlink()
+    print(f"Created {target}")
 
-        # Remove original file and rename the new file
-        os.remove(input_file)
-        os.rename(new_name, final_name)
-        print(f"Removed '{input_file}'")
-        print(f"Renamed '{new_name}' -> '{final_name}'")
-
-    except subprocess.CalledProcessError as e:
-        print(f"Error converting {input_file}: {str(e)}", file=sys.stderr)
-        sys.exit(1)
-    except OSError as e:
-        print(f"OS error occurred: {str(e)}", file=sys.stderr)
-        sys.exit(1)
+    if remove and not in_place:
+        source.unlink()
+        print(f"Removed {source}")
 
 
-def main():
-    if len(sys.argv) < 2:
-        print("\033[0;31mUnable to execute the command.\033[0m")
-        print("\033[0;37mUsage: convertToMp4 source\033[0m")
-        sys.exit(1)
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Convert videos to MP4 (H.264 and AAC).")
+    parser.add_argument("files", nargs="+", type=Path, help="videos to convert")
+    parser.add_argument(
+        "-rm", "--remove", action="store_true", help="remove each original after its conversion"
+    )
+    args = parser.parse_args()
 
-    for input_file in sys.argv[1:]:
-        print(f"*** Processing {input_file} ***")
-        convert_to_mp4(input_file)
+    if shutil.which("ffmpeg") is None:
+        print("ffmpeg is not installed. On macOS: brew install ffmpeg", file=sys.stderr)
+        return 1
+
+    failed = False
+    for source in args.files:
+        print(f"Converting {source}")
+        try:
+            convert(source, args.remove)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"Error: {source}: {error}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
