@@ -5,13 +5,20 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): README, and an accidental uninstall
+
+- The README describes every script, the local rc files and the development setup.
+- The agent ran `uninstall -h` on the operator's machine to check the README. `uninstall` ignored
+  its arguments, so it removed the setup. `install --zsh --symlinks` and the git include put it back.
+  `uninstall` now rejects options and has `-h`, with a test.
+- **Next:** the operator decides on the GitLab push mirror (backlog), then the stack.
+
 ## 2026-12-13 (later): Convert scripts
 
 - All four `convertTo*` scripts keep the original unless `-rm` is given, and never replace another file.
   `convertToWebm` has no `-rm`. `test/test_convert.py` covers this. `convertToMkv` uses Opus, because
   the Homebrew ffmpeg has no libvorbis.
 - The operator dropped the other untracked scripts and the last stash.
-- **Next:** the README item in the backlog.
 
 ## 2026-12-13 (later): CI moved to GitLab
 

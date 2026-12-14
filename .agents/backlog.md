@@ -14,8 +14,6 @@ The installer work is in the
   fails, in any order. So the mirror can get ahead of the primary. A push mirror on GitLab would
   prevent it, because then only GitLab writes to GitHub. The operator decides whether that is worth
   a GitHub credential stored on GitLab.
-- **README:** bring it in line with what exists, after the safe-installs work: the scripts,
-  `repoUpsert`, the tests, and where app lines go.
 
 ## Later
 

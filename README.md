@@ -6,22 +6,21 @@ Personal dev environment setup that I use across machines. Nothing fancy, just a
 
 - **Shell setup**: Zsh with Oh My Zsh, Powerlevel10k theme, and the usual productivity plugins
 - **Git config**: Bunch of useful aliases and GPG signing setup
-- **Utility scripts**: Random tools I've built over time for downloading videos, checking packages, etc.
+- **Utility scripts**: Random tools I've built over time for downloading and converting videos, syncing repos, etc.
 - **Cross-platform**: Works on both macOS and Linux (And no, windows doesn't count as a developer machine)
 
 ## Structure
 
 ```
 dotfiles/
-├── bin/                    # My custom scripts
-│   ├── getVideo           # yt-dlp wrapper
-│   ├── packageCheck       # Check Python package security
-│   └── ...                # Other random utilities
+├── bin/                   # My custom scripts (listed below)
 ├── config/
 │   ├── zsh/               # Zsh configs and themes
 │   ├── bash/              # Bash fallback
 │   ├── shell_common/      # Shared stuff (aliases, functions)
 │   ├── shell_work/        # Work-specific configs (empty by default)
+│   ├── homebrew/          # Homebrew settings
+│   ├── .vimrc
 │   ├── gitconfig.aliases  # Git shortcuts I actually use
 │   └── .editorconfig      # editorconfig for IDEs to pick up globally
 ├── test/                  # Lint and install tests
@@ -81,11 +80,23 @@ git peeps      # who's been committing
 git whoami     # current git identity
 ```
 
-**Random utilities:**
-```bash
-getVideo <url>           # Download videos with sane defaults
-packageCheck <package>   # Check Python package security via Snyk
-```
+**Scripts** (in `bin/`, linked into `~/bin`):
+
+| Script | What it does | Needs |
+|---|---|---|
+| `getVideo [resolution] <url>` | Download a video, 480p by default | yt-dlp |
+| `getMusic <url>` | Download the audio as MP3 | yt-dlp, ffmpeg |
+| `convertToMp4 [-rm] <files>` | Convert videos to MP4 | ffmpeg |
+| `convertToMkv [-rm] <files>` | Convert videos to MKV | ffmpeg |
+| `convertToWebm <files>` | Convert videos to WebM | ffmpeg |
+| `convertToWebP [-rm] <files>` | Convert images to WebP | cwebp |
+| `hflip <files>` | Mirror videos, **replaces the original** | ffmpeg |
+| `stripMetaDataFromVideo <files>` | Remove metadata, **replaces the original** | ffmpeg |
+| `sortDownloads` | Sort `~/Downloads` into folders by file type | |
+| `branchUpdate` | Stash, pull with rebase, unstash | git |
+| `repoUpsert [name]` | Create a repo on GitHub and GitLab, and push to both | gh, glab |
+
+The `convertTo*` scripts keep the original unless you pass `-rm`, and never overwrite another file.
 
 ## Removal
 
@@ -95,16 +106,21 @@ If you want to undo everything:
 ./uninstall
 ```
 
+It starts right away, without asking.
+
 This removes the symlinks, the line in your rc files and oh-my-zsh, and restores your original files from their newest backup. Your `~/.gitconfig` stays, without the aliases from this repo.
 
 ## Customization
 
-- Settings for one machine, and the lines that app installers add, go in the local `~/.zshrc`, `~/.zshenv` or `~/.bashrc`. They stay out of this repo
+- Settings for one machine go in the local `~/.zshrc`, `~/.zshenv` or `~/.bashrc`. App installers add their lines there too, so both stay out of this repo
+- Settings for every machine go in `config/`. The local files load them
 - Add work stuff to `config/shell_work/` (git ignored)
 - Platform-specific aliases go in `config/shell_common/darwin.aliases.sh` or `linux.aliases.sh`
-- Toss new scripts in `bin/` (included in path), then run `./install --symlinks` to link them into `~/bin`
+- Toss new scripts in `bin/` (included in path), then run `./install --symlinks` to link them into `~/bin`. A script for one machine can go straight into `~/bin`
 
 ## Development
+
+Needs [uv](https://docs.astral.sh/uv/), ShellCheck and Docker. `uv sync` creates `.venv`.
 
 ```bash
 uv run test/python-lint.py      # Format the Python files
@@ -118,7 +134,7 @@ GitLab CI runs all of these on every branch.
 
 ## Requirements
 
-- Python 3.13+ (for the installer)
+- Python 3.9+ for the installer, so the one that macOS ships works. Development uses 3.13+
 - Git
 - GPG (optional). Commits are signed only if you have a key for your git email
 
