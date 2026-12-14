@@ -11,7 +11,8 @@ entry wrong, mark it superseded and keep it.
 - The agent ran `uninstall -h` on the operator's machine to check the README. `uninstall` ignored
   its arguments, so it removed the setup. `install --zsh --symlinks` and the git include put it back.
   `uninstall` now rejects options, has `-h`, and asks before it removes anything, with tests.
-- **Next:** the operator decides on the GitLab push mirror (backlog), then the stack.
+- The operator declined a GitLab push mirror: pushing to GitLab first, by hand, is enough.
+- **Next:** the stack (backlog).
 
 ## 2026-12-13 (later): Convert scripts
 

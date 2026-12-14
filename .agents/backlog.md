@@ -8,13 +8,6 @@ The installer work is in the
 
 ---
 
-## Next: hygiene and fixes
-
-- **A push that GitLab refuses still reaches GitHub.** Git pushes to every push URL, also after one
-  fails, in any order. So the mirror can get ahead of the primary. A push mirror on GitLab would
-  prevent it, because then only GitLab writes to GitHub. The operator decides whether that is worth
-  a GitHub credential stored on GitLab.
-
 ## Later
 
 - **Re-evaluate the stack.** Plugin manager or oh-my-zsh, Powerlevel10k or an alternative, a
