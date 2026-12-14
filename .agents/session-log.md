@@ -5,6 +5,12 @@ entry wrong, mark it superseded and keep it.
 
 ---
 
+## 2026-12-13 (later): `install` is safe to repeat
+
+- A second run asks nothing and changes nothing, unless a git setting differs from the repo.
+- Plans and working notes go in `.agents/local/`, which is not committed.
+- **Next:** the stack (backlog).
+
 ## 2026-12-13 (later): README, and an accidental uninstall
 
 - The README describes every script, the local rc files and the development setup.
@@ -12,7 +18,6 @@ entry wrong, mark it superseded and keep it.
   its arguments, so it removed the setup. `install --zsh --symlinks` and the git include put it back.
   `uninstall` now rejects options, has `-h`, and asks before it removes anything, with tests.
 - The operator declined a GitLab push mirror: pushing to GitLab first, by hand, is enough.
-- **Next:** the stack (backlog).
 
 ## 2026-12-13 (later): Convert scripts
 

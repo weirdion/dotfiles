@@ -341,6 +341,64 @@ class Signing(InstallTest):
         self.assertEqual((folder / "gpg-agent.conf").read_text(), "pinentry-program /my/pinentry\n")
 
 
+class Repeat(InstallTest):
+    """install can run again at any time. It asks only about what is missing or different."""
+
+    def git(self, *arguments: str) -> str:
+        return self.machine.run("git", "config", "--global", *arguments).strip()
+
+    def test_second_full_install_asks_and_changes_nothing(self) -> None:
+        self.machine.install(answers=f"1\n{EMAIL}\n")
+        names = (*RC_FILES, ".gitconfig", ".p10k.zsh", ".vimrc", "bin/getVideo")
+
+        def state() -> dict[str, tuple[bytes, str]]:
+            files = {name: self.home / name for name in names}
+            return {name: (p.read_bytes(), os.path.realpath(p)) for name, p in files.items()}
+
+        before = state()
+        self.machine.install()  # Without answers, a question fails the run.
+        self.assertEqual(state(), before)
+        self.assertEqual(list(self.home.glob(".*.backup*")), [])
+
+    def test_own_prompt_config_is_kept(self) -> None:
+        (self.home / ".p10k.zsh").write_text("# mine\n")
+        self.machine.install("--symlinks")
+        self.assertEqual((self.home / ".p10k.zsh").read_text(), "# mine\n")
+
+    def test_own_git_settings(self) -> None:
+        for answer, editor in (("n", "nano"), ("y", "vim")):
+            with self.subTest(answer=answer):
+                (self.home / ".gitconfig").write_text(
+                    "[core]\n\teditor = nano\n\tpager = less\n[include]\n\tpath = ~/mine\n"
+                    f"[user]\n\temail = {EMAIL}\n"
+                )
+                output = self.machine.install("--git", answers=f"{answer}\n")
+                self.assertIn("core.editor: nano (repo: vim)", output)
+                self.assertEqual(self.git("core.editor"), editor)
+                self.assertEqual(self.git("core.pager"), "less")
+                self.assertEqual(self.git("pull.rebase"), "true")
+                includes = self.git("--get-all", "include.path").splitlines()
+                self.assertEqual(includes, ["~/mine", f"{self.repo}/config/gitconfig.aliases"])
+                self.assert_git_works()
+
+    def test_git_config_link_is_reported_and_kept(self) -> None:
+        (self.home / "other").write_text("[user]\n\tname = mine\n")
+        (self.home / ".gitconfig").symlink_to(self.home / "other")
+        with self.assertRaisesRegex(AssertionError, r"(?s)exited 1.*is a link to"):
+            self.machine.install("--git")
+        self.assertEqual((self.home / "other").read_text(), "[user]\n\tname = mine\n")
+
+    def test_signing_choice_is_kept(self) -> None:
+        for choice, warns in (("false", False), ("true", True)):
+            with self.subTest(choice=choice):
+                (self.home / ".gitconfig").write_text(
+                    f"[user]\n\temail = {EMAIL}\n[commit]\n\tgpgsign = {choice}\n"
+                )
+                output = self.machine.install("--git")
+                self.assertEqual(self.git("commit.gpgsign"), choice)
+                self.assertEqual("they will fail" in output, warns)
+
+
 class ExistingMachine(InstallTest):
     def setUp(self) -> None:
         super().setUp()
@@ -349,10 +407,10 @@ class ExistingMachine(InstallTest):
     def test_reinstall_keeps_everything_working(self) -> None:
         before = snapshot(self.repo)
         gitconfig = (self.home / ".gitconfig").read_text()
-        # Keep .p10k.zsh and .gitconfig.
-        output = self.machine.install(answers="n\nn\n")
+        output = self.machine.install()
         self.assertNotIn("failed", output.lower())
-        self.assertEqual((self.home / ".gitconfig").read_text(), gitconfig)
+        after = (self.home / ".gitconfig").read_text().splitlines()
+        self.assertEqual([line for line in gitconfig.splitlines() if line not in after], [])
         self.assert_git_works()
         self.assert_shells_work()
         self.assertEqual(snapshot(self.repo), before, "the install changed the repo")
@@ -361,26 +419,26 @@ class ExistingMachine(InstallTest):
             self.assertFalse((self.home / name).is_symlink(), f"{name} is still a link")
 
     def test_second_reinstall_changes_nothing(self) -> None:
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
 
         def written() -> dict[str, tuple[int, int]]:
             stats = {name: (self.home / name).stat() for name in RC_FILES}
             return {name: (stat.st_ino, stat.st_mtime_ns) for name, stat in stats.items()}
 
         before = written()
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
         self.assertEqual(written(), before)
 
     def test_dead_link_is_repaired(self) -> None:
         link = self.home / ".vimrc"
         link.unlink()
         link.symlink_to(self.repo / "config/moved/.vimrc")
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
         self.assertTrue(link.exists(), ".vimrc is still a dead link")
 
     def test_bin_becomes_a_local_folder(self) -> None:
         before = snapshot(self.repo)
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
         folder = self.home / "bin"
         self.assertFalse(folder.is_symlink())
         scripts = {path.name for path in (self.repo / "bin").iterdir()}
@@ -391,17 +449,17 @@ class ExistingMachine(InstallTest):
         self.assertEqual(snapshot(self.repo), before)
 
     def test_links_follow_the_scripts(self) -> None:
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
         folder = self.home / "bin"
         (folder / "dead").symlink_to(self.home / "not-ours")
         (self.repo / "bin/getVideo").rename(self.repo / "bin/fetchVideo")
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
         self.assertFalse(os.path.lexists(folder / "getVideo"))
         self.assertTrue((folder / "fetchVideo").exists())
         self.assertTrue((folder / "dead").is_symlink(), "a link that is not ours was removed")
 
     def test_app_lines_stay_out_of_the_repo(self) -> None:
-        self.machine.install("--symlinks", answers="n\n")
+        self.machine.install("--symlinks")
         before = snapshot(self.repo)
         for name in RC_FILES:
             with (self.home / name).open("a") as file:
@@ -500,7 +558,7 @@ class ShellFiles(InstallTest):
         self.assertIn("> echo ok", self.machine.run("zsh", "-x", "-c", "echo ok"))
 
     def test_history_settings_stay_in_zsh(self) -> None:
-        self.machine.install("--zsh", "--symlinks", answers="n\n")
+        self.machine.install("--zsh", "--symlinks")
         output, errors = self.machine.terminal(
             "zsh",
             'echo "zsh=$HISTFILE $SAVEHIST"; [[ -o hist_ignore_all_dups && -o monitor ]] && echo set;'

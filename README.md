@@ -44,8 +44,10 @@ The installer will:
 - Install Oh My Zsh and plugins
 - Add one line to `~/.zshrc`, `~/.zshenv` and `~/.bashrc` that loads the file from this repo, and keep the rest of each file
 - Set up symlinks for the other dotfiles, and one for each script in `~/bin`
-- Configure Git (it'll ask for your email)
+- Configure Git: add the settings that are missing, and ask before replacing one that differs (it'll ask for your email)
 - Set up GPG signing if you have it
+
+It's safe to run again, for example after a `git pull`. Changes to linked files and shell configs don't need it.
 
 ### To run the installer selectively
 

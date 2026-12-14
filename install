@@ -68,14 +68,13 @@ GIT_SETTINGS = {
     "diff.renames": "true",
     "rerere.enabled": "true",
     "rerere.autoupdate": "true",
-    "include.path": str(GIT_ALIASES),
 }
 
 
-def create_link(source: Path, destination: Path, replace: bool = False) -> None:
+def create_link(source: Path, destination: Path) -> None:
     """
     Link destination to source. A real file or folder is backed up first. A link to something
-    outside this repo belongs to someone else, so it stays unless replace is set.
+    outside this repo belongs to someone else, so it stays.
     """
     if destination.is_symlink():
         if os.path.realpath(destination) == os.path.realpath(source):
@@ -85,8 +84,6 @@ def create_link(source: Path, destination: Path, replace: bool = False) -> None:
         if points_into_repo(destination) or not destination.exists():
             print_info(f"Replacing the old link {destination} -> {target}")
             destination.unlink()
-        elif replace:
-            back_up(destination)
         else:
             report_problem(f"{destination} links to {target}, outside this repo. Not changed.")
             return
@@ -206,10 +203,8 @@ def do_symlinks() -> None:
         create_link(REPO / source, HOME / name)
 
     p10k_file = HOME / P10K_LINK
-    if p10k_file.exists() and not prompt_yes_no(
-        f"\nConfig {p10k_file} found, do you want to replace it?"
-    ):
-        print_info(f"Skipping {P10K_LINK}, file already exists and wasn't replaced.")
+    if p10k_file.exists():
+        print_info(f"{p10k_file} already exists, skipping. To choose again, remove it first.")
         return
 
     while (
@@ -217,21 +212,28 @@ def do_symlinks() -> None:
     ) not in {"1", "2"}:
         print_warning("Invalid input.")
     style = "lean" if answer == "1" else "pretty"
-    create_link(REPO / P10K_STYLES[style], p10k_file, replace=True)
+    create_link(REPO / P10K_STYLES[style], p10k_file)
 
 
-def set_git(name: str, value: str) -> None:
-    result = run(["git", "config", "--global", name, value], capture_output=True, text=True)
+def get_git(name: str) -> list[str]:
+    """The values of a setting in the global git config. Files that it includes do not count."""
+    command = ["git", "config", "--global", "--get-all", name]
+    return run(command, capture_output=True, text=True).stdout.splitlines()
+
+
+def set_git(name: str, value: str, *, add: bool = False) -> None:
+    mode = "--add" if add else "--replace-all"
+    command = ["git", "config", "--global", mode, name, value]
+    result = run(command, capture_output=True, text=True)
     if result.returncode != 0:
         report_problem(f"git config {name} failed: {result.stderr.strip()}")
 
 
-def find_signing_key(email: str) -> str | None:
-    """The ID of the first GPG key for an email that can sign now, or None."""
+def find_signing_key(search: str) -> str | None:
+    """The ID of the first GPG key that matches a key ID or <email> and can sign now, or None."""
     if shutil.which("gpg") is None:
         return None
-    # The angle brackets ask for this exact address. Without them, GPG also matches a part of one.
-    command = ["gpg", "--list-secret-keys", "--with-colons", f"<{email}>"]
+    command = ["gpg", "--list-secret-keys", "--with-colons", search]
     result = run(command, capture_output=True, text=True)
     for line in result.stdout.splitlines():
         fields = line.split(":")
@@ -242,25 +244,57 @@ def find_signing_key(email: str) -> str | None:
 
 
 def configure_git() -> None:
-    """
-    Write ~/.gitconfig. The email is asked for, because this repo is public.
-    """
+    """Add what is missing in the global git config. Ask before replacing a value."""
     gitconfig_file = HOME / ".gitconfig"
-    if gitconfig_file.exists():
-        if not prompt_yes_no(f"Config {gitconfig_file} found, do you want to overwrite it?"):
-            print_info("Skipping .gitconfig, file already exists and wasn't replaced.")
-            return
-        back_up(gitconfig_file)
+    if gitconfig_file.is_symlink():
+        # git would write through the link, into a file that someone else manages.
+        report_problem(f"{gitconfig_file} is a link to {os.readlink(gitconfig_file)}. Not changed.")
+        return
 
+    different = {}
     for name, value in GIT_SETTINGS.items():
-        set_git(name, value)
+        current = get_git(name)
+        if not current:
+            set_git(name, value)
+            print_done(f"git {name} set to {value}")
+        elif current[-1] != value:
+            different[name] = current[-1]
+    if different:
+        print_info("These git settings differ from this repo:")
+        for name, current in different.items():
+            print_info(f"  {name}: {current} (repo: {GIT_SETTINGS[name]})")
+        if prompt_yes_no("Do you want to replace them with the values from this repo?"):
+            for name in different:
+                set_git(name, GIT_SETTINGS[name])
 
-    while not (email := input("Enter your git associated email: ").strip()):
-        print_warning("Git needs an email to commit.")
-    set_git("user.email", email)
+    if str(GIT_ALIASES) not in get_git("include.path"):
+        set_git("include.path", str(GIT_ALIASES), add=True)
+        print_done(f"git loads {GIT_ALIASES}")
 
-    # Turn signing on only with a key: without one, every commit fails.
-    key = find_signing_key(email)
+    # The email is asked for, because this repo is public.
+    if not (emails := get_git("user.email")):
+        while not (email := input("Enter your git associated email: ").strip()):
+            print_warning("Git needs an email to commit.")
+        set_git("user.email", email)
+        emails = [email]
+    configure_signing(emails[-1])
+
+
+def configure_signing(email: str) -> None:
+    """Turn signing on only with a key: without one, every commit fails."""
+    # The angle brackets ask for this exact address. Without them, GPG also matches a part of one.
+    search = f"<{email}>"
+    if current := get_git("commit.gpgsign"):
+        is_gpg = get_git("gpg.format")[-1:] in ([], ["openpgp"])
+        search = (get_git("user.signingkey") or [search])[-1]
+        if current[-1] == "true" and is_gpg and find_signing_key(search) is None:
+            print_warning(
+                "Commits are set to be signed, but there is no usable GPG key, so they will fail. Add a "
+                "key, or run: git config --global --unset commit.gpgsign"
+            )
+        return
+
+    key = find_signing_key(search)
     if key is None:
         print_warning(
             f"No usable GPG key found for {email}, so commits will not be signed. To sign them, install "

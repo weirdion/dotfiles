@@ -5,6 +5,15 @@ revises it.
 
 ---
 
+## 2026-12-13: `install` can run again at any time
+
+**Decision:** `install` adds what is missing, and asks only about a value that differs from the repo. It
+keeps an existing `~/.p10k.zsh` and fills in `~/.gitconfig` setting by setting. One entry point with
+flags stays. There is no Makefile for the setup.
+
+**Why:** it used to ask whether to overwrite both files on every run, and a yes replaced every other git
+setting on that machine. A Makefile would be a second list of the same actions.
+
 ## 2026-12-13: CI runs on GitLab, with uv
 
 **Decision:** the pipeline is `.gitlab-ci.yml`, and the GitHub workflow is gone. uv replaces Poetry.
