@@ -343,6 +343,16 @@ class RepoUpsert(unittest.TestCase):
         self.assertIn("Reset the ruleset", self.upsert())
         self.assertEqual(self.state()[f"{GH}/rulesets/1"]["bypass_actors"], [])
 
+    def test_ruleset_without_a_readable_bypass_list_is_reported(self) -> None:
+        self.upsert()
+        ruleset = self.state()[f"{GH}/rulesets/1"]
+        del ruleset["bypass_actors"]
+        self.set_state(f"{GH}/rulesets/1", ruleset)
+        result = self.run_script("--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("could not read who may bypass 'main cannot be rewritten", result.stdout)
+        self.assertNotIn("Reset the ruleset", result.stdout)
+
     def test_ruleset_with_an_exclusion_is_reset(self) -> None:
         self.upsert()
         ruleset = self.state()[f"{GH}/rulesets/1"]
@@ -356,13 +366,25 @@ class RepoUpsert(unittest.TestCase):
         path = f"{GL}/protected_branches/main"
         protection = self.state()[path]
         self.assertEqual(protection["push_access_levels"], [{"access_level": 40}])
-        protection["push_access_levels"] = [{"access_level": 30}]
+        wider = (
+            [{"access_level": 30}],
+            # A user, group or deploy key entry lets that one in, even at the Maintainer level.
+            [{"access_level": 40}, {"access_level": 40, "user_id": 7}],
+            [{"access_level": 40, "group_id": 3}],
+            [{"access_level": None, "deploy_key_id": 9}],
+        )
+        for entries in wider:
+            with self.subTest(entries=entries):
+                protection["push_access_levels"] = entries
+                self.set_state(path, protection)
+                result = self.run_script("--check")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("GitLab: more than Maintainers may push to 'main'", result.stdout)
+                self.assertEqual(self.run_script("--yes").returncode, 1)
+                self.assertEqual(self.state()[path], protection)
+        protection["push_access_levels"] = [{"access_level": 0}]
         self.set_state(path, protection)
-        result = self.run_script("--check")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("GitLab: more than Maintainers may push to 'main'", result.stdout)
-        self.assertEqual(self.run_script("--yes").returncode, 1)
-        self.assertEqual(self.state()[path], protection)
+        self.assertEqual(self.run_script("--check").returncode, 0)
 
     def test_unsafe_names_are_refused(self) -> None:
         for options in (["../x"], ["--", "-x"], ["--namespace", "a/b", "project"]):
