@@ -136,7 +136,7 @@ python3 test/test_repo_upsert.py
 python3 test/test_convert.py
 ```
 
-GitLab CI runs all of these on every branch.
+GitHub Actions runs all of these on every branch.
 
 ## Requirements
 

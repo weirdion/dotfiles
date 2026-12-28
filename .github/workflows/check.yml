@@ -1,0 +1,48 @@
+# Images and actions are pinned by digest, to releases that were at least 14 days old.
+name: check
+
+# On every branch, so that a branch is checked before it reaches main.
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    container:
+      # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
+      image: ghcr.io/astral-sh/uv:0.13.9-python3.13-alpine@sha256:f3f098c0532abb45dd01362a6ea3585b8b4cd53f0589be79efb8e529816637ce
+    env:
+      CI_CHECK: "1"
+      # Use the image's Python, and fail rather than re-resolve if uv.lock is out of date.
+      UV_PYTHON_DOWNLOADS: never
+      UV_LOCKED: "1"
+    steps:
+      - name: Install tools
+        run: apk add --quiet git shellcheck
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The container runs as another user than the one that owns the checkout.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: ./test/shellcheck-run.sh
+      - run: uv run test/python-lint.py
+      - run: python3 test/test_repo_upsert.py
+      - run: python3 test/test_convert.py
+
+  # The same command as on a developer's machine. The runner has its own Docker daemon.
+  install:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./test/install-docker.sh
