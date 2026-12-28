@@ -279,12 +279,23 @@ class RepoUpsert(unittest.TestCase):
 
     def test_warm_copy_secrets_are_reported_and_kept(self) -> None:
         self.upsert()
+        # A copy that still has CI on, so its variables can be read: the run that turns CI off.
         self.set_state(f"{GL}/variables", [{"key": "TOKEN"}])
+        project = self.state()[GL]
+        project["builds_access_level"] = "enabled"
+        self.set_state(GL, project)
         result = self.run_script("--yes")
         self.assertEqual(result.returncode, 1)
         self.assertIn("GitLab: the warm copy has 1 CI/CD variables", result.stdout)
         self.assertEqual(self.state()[f"{GL}/variables"], [{"key": "TOKEN"}])
         self.assertFalse(any("DELETE" in call for call in self.calls("glab")))
+
+    def test_warm_copy_with_ci_off_is_clean(self) -> None:
+        self.upsert()
+        # As on GitLab: with CI off, the variables answer 403.
+        self.fail_calls("glab", "*/variables*", "glab: 403 Forbidden (HTTP 403)")
+        result = self.run_script("--check")
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_visibility_difference_is_reported(self) -> None:
         self.upsert()

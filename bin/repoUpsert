@@ -310,13 +310,12 @@ class GitLab(Forge):
             "PUT",
             {"builds_access_level": "disabled", "description": self.warm_copy_description()},
         )
-        plan.reports += self.count_reports(
-            {
-                "CI/CD variables": "/variables",
-                "deploy keys": "/deploy_keys",
-                "access tokens": "/access_tokens",
-            }
-        )
+        paths = {"deploy keys": "/deploy_keys", "access tokens": "/access_tokens"}
+        # With CI off, GitLab answers 403 for the variables, and no job can use them. They are
+        # counted on the run that turns CI off.
+        if (self.api() or {}).get("builds_access_level") != "disabled":
+            paths["CI/CD variables"] = "/variables"
+        plan.reports += self.count_reports(paths)
         return plan
 
     def protect_branch(self) -> Plan:
