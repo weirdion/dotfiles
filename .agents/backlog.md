@@ -6,6 +6,10 @@ Open work. Delete an item when it closes: the commit is its record.
 
 ## Later
 
+- **Move this repo's primary to GitHub.** CI goes back to GitHub Actions, and GitLab becomes the warm
+  copy. `repoUpsert` then sets it up. *Pull forward:* when the new `repoUpsert` is on `main` and the
+  operator says go.
+
 - **Re-evaluate the stack.** Plugin manager or oh-my-zsh, Powerlevel10k or an alternative, a
   Brewfile, gitleaks or git-secrets. The installer work that this waited for is done.
 - **Update the oh-my-zsh plugins and theme.** `install` clones them once, and oh-my-zsh does not

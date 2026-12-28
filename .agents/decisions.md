@@ -5,6 +5,21 @@ revises it.
 
 ---
 
+## 2026-12-27: `repoUpsert` sets up a repo and stops
+
+**Decision:** `repoUpsert` creates the primary and a warm copy, applies the default settings to both,
+and sets up the local remote. GitHub is the default primary. A second run changes only what differs,
+and `--check` reports without changing anything. It never reads or changes the primary's
+Environments, secrets or variables. On a warm copy it reports them and deletes nothing. The defaults
+are written in the script. It knows no list of repos and no other tool.
+
+**Why:** most repos now have their primary on GitHub. Environments and secrets belong to whatever
+deploys the repo, so a script that changed them would fight that tool. A second script for existing
+repos would repeat the same checks, so `repoUpsert` is also the drift check.
+
+**Not changed:** this repo stays primary on GitLab, with its CI there, until it moves in one step
+([backlog.md](backlog.md)).
+
 ## 2026-12-13: `install` can run again at any time
 
 **Decision:** `install` adds what is missing, and asks only about a value that differs from the repo. It
