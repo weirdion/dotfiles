@@ -34,12 +34,13 @@ use it: [README.md](../README.md).
 - LOCAL: **Only what a stranger can use belongs in the tracked `.agents/` files.** The session log, plans
   and notes about one machine go in `.agents/local/`, which git ignores. *Why:* this is a public repo,
   and it stays lean.
-- LOCAL: **Ask before every push and every forge write.** *Why:* a push reaches two public forges
-  at once.
-- LOCAL: **Push a branch to GitLab first, and merge to `main` after its pipeline passes.** CI runs only
-  on GitLab, for every branch. `git push origin` also sends the branch to GitHub, so name the GitLab
-  address. Merge with a fast-forward, without a merge request: they are off in this project. *Why:* a
-  commit that fails CI on `main` is already on both forges.
+- LOCAL: **Ask before every push and every forge write.** *Why:* the repo is public, and a push
+  cannot be taken back.
+- LOCAL: **Push a branch to GitHub, and merge to `main` after its run passes.** CI runs on GitHub
+  Actions, for every branch. Merge with a fast-forward from the command line. GitLab is a warm copy with
+  CI off. *Why:* a commit that fails CI on `main` is already public.
+- LOCAL: **`gh` and `glab` need to run outside the agent's sandbox.** Inside it, they cannot verify TLS
+  certificates. *Why:* a failed forge call can look like a missing repo or a failed check.
 
 ## Session end
 

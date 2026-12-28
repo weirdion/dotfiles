@@ -5,6 +5,17 @@ revises it.
 
 ---
 
+## 2026-12-28: GitHub is primary, and CI runs on GitHub Actions
+
+**Decision:** GitHub is the source of truth, and GitLab is a warm copy with CI off. The workflow is
+`.github/workflows/check.yml`, and `.gitlab-ci.yml` is gone. The jobs are the same: lint in the pinned
+uv image, and the install test in containers. This replaces "GitLab is primary" (2025-11-15) and "CI
+runs on GitLab" (2026-12-13). uv stays.
+
+**Why:** the operator's other repos have their primary on GitHub, and `repoUpsert` now sets a repo up
+that way. One layout for all repos is simpler to keep. The runner has Docker of its own, so the install
+test needs no Docker-in-Docker service.
+
 ## 2026-12-27: `repoUpsert` sets up a repo and stops
 
 **Decision:** `repoUpsert` creates the primary and a warm copy, applies the default settings to both,
