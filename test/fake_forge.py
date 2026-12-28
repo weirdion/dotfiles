@@ -88,10 +88,9 @@ def api(tool: str, args: List[str], state: Dict[str, Any]) -> int:
             key = f"{path}/{item['id']}"
         else:
             key = f"{path}/{quote(item['name'], safe='')}"
-            if "create_access_level" in item:
-                # GitLab answers with a list of levels for a protected tag.
-                level = item.pop("create_access_level")
-                item["create_access_levels"] = [{"access_level": level}]
+            # GitLab answers a protected branch or tag with a list for each access level.
+            for name in [name for name in item if name.endswith("_access_level")]:
+                item[f"{name}s"] = [{"access_level": item.pop(name)}]
         items.append({k: v for k, v in item.items() if k in ("id", "name", "target")})
         state[key] = item
         print(json.dumps(item))

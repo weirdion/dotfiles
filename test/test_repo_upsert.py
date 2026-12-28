@@ -91,6 +91,21 @@ class RepoUpsert(unittest.TestCase):
         lines = path.read_text().splitlines() if path.exists() else []
         return [line for line in lines if line.startswith(f"{tool} ")]
 
+    def fail_calls(self, tool: str, pattern: str, message: str) -> None:
+        """Makes the tool fail with message for calls that match the shell pattern, and pass the
+        rest to the fake. The fake is reached through a link with the tool's name, because it tells
+        the forges apart by its name."""
+        real = self.home / "real"
+        real.mkdir(exist_ok=True)
+        (real / tool).symlink_to(TESTS / "fake_forge.py")
+        (self.home / "tools" / tool).unlink()
+        (self.home / "tools" / tool).write_text(
+            "#!/bin/sh\n"
+            f'case "$*" in {pattern}) echo "{message}" >&2; exit 1;; esac\n'
+            f'exec "{real / tool}" "$@"\n'
+        )
+        (self.home / "tools" / tool).chmod(0o755)
+
     def ruleset_names(self) -> list:
         return [ruleset["name"] for ruleset in self.state()[f"{GH}/rulesets"]]
 
@@ -287,18 +302,7 @@ class RepoUpsert(unittest.TestCase):
         self.assertEqual(self.state()[GL]["visibility"], "public")
 
     def test_failed_create_is_reported_and_the_rest_still_runs(self) -> None:
-        # A glab whose "repo create" fails. Everything else goes to the fake, through a link
-        # named glab, because the fake tells the forges apart by its name.
-        real = self.home / "real"
-        real.mkdir()
-        (real / "glab").symlink_to(TESTS / "fake_forge.py")
-        (self.home / "tools/glab").unlink()
-        (self.home / "tools/glab").write_text(
-            "#!/bin/sh\n"
-            'if [ "$1 $2" = "repo create" ]; then echo "no permission" >&2; exit 1; fi\n'
-            f'exec "{real / "glab"}" "$@"\n'
-        )
-        (self.home / "tools/glab").chmod(0o755)
+        self.fail_calls("glab", "'repo create '*", "no permission")
         result = self.run_script("--yes")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Failed: GitLab: Create weirdion/project", result.stderr)
@@ -319,6 +323,46 @@ class RepoUpsert(unittest.TestCase):
         self.assertNotIn("Create", result.stdout)
         # Nothing to change, so a run without --check makes no call to create it either.
         self.assertEqual(self.run_script("--yes").returncode, 1)
+
+    def test_a_write_that_answers_404_fails(self) -> None:
+        self.upsert()
+        self.set_state(
+            f"{GH}/actions/permissions/workflow", {"default_workflow_permissions": "write"}
+        )
+        self.fail_calls("gh", "*'--method PUT'*", "gh: Not Found (HTTP 404)")
+        result = self.run_script("--yes")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Failed: GitHub: Make the Actions token read-only", result.stderr)
+        self.assertNotIn("Done.", result.stdout)
+
+    def test_ruleset_with_a_bypass_is_reset(self) -> None:
+        self.upsert()
+        ruleset = self.state()[f"{GH}/rulesets/1"]
+        ruleset["bypass_actors"] = [{"actor_id": 1, "actor_type": "RepositoryRole"}]
+        self.set_state(f"{GH}/rulesets/1", ruleset)
+        self.assertIn("Reset the ruleset", self.upsert())
+        self.assertEqual(self.state()[f"{GH}/rulesets/1"]["bypass_actors"], [])
+
+    def test_ruleset_with_an_exclusion_is_reset(self) -> None:
+        self.upsert()
+        ruleset = self.state()[f"{GH}/rulesets/1"]
+        ruleset["conditions"]["ref_name"]["exclude"] = ["refs/heads/main"]
+        self.set_state(f"{GH}/rulesets/1", ruleset)
+        self.assertIn("Reset the ruleset", self.upsert())
+        self.assertEqual(self.state()[f"{GH}/rulesets/1"]["conditions"]["ref_name"]["exclude"], [])
+
+    def test_wider_push_access_to_main_is_reported_and_kept(self) -> None:
+        self.upsert()
+        path = f"{GL}/protected_branches/main"
+        protection = self.state()[path]
+        self.assertEqual(protection["push_access_levels"], [{"access_level": 40}])
+        protection["push_access_levels"] = [{"access_level": 30}]
+        self.set_state(path, protection)
+        result = self.run_script("--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("GitLab: more than Maintainers may push to 'main'", result.stdout)
+        self.assertEqual(self.run_script("--yes").returncode, 1)
+        self.assertEqual(self.state()[path], protection)
 
     def test_unsafe_names_are_refused(self) -> None:
         for options in (["../x"], ["--", "-x"], ["--namespace", "a/b", "project"]):

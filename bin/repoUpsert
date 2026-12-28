@@ -87,7 +87,7 @@ class Forge:
         return "primary" if self.is_primary else "warm copy"
 
     def api(self, path: str = "", method: str = "GET", body: Optional[Dict] = None) -> Any:
-        """Calls the repository's API at base + path. Returns None if it does not exist."""
+        """Calls the repository's API at base + path. A GET returns None if it does not exist."""
         command = [self.cli, "api", "--method", method, self.base + path]
         stdin = None
         if body is not None:
@@ -95,7 +95,9 @@ class Forge:
             stdin = json.dumps(body)
         result = run(command, stdin=stdin)
         if result.returncode != 0:
-            if self.not_found.search(result.stderr):
+            # Only a read may find nothing. A write that answers 404 failed: GitHub also answers
+            # 404 when the login lacks the rights for a private repo.
+            if method == "GET" and self.not_found.search(result.stderr):
                 return None
             raise RuntimeError(f"{method} {self.base + path}: {result.stderr.strip()}")
         # Some calls answer 204 with no body.
@@ -147,14 +149,23 @@ def ruleset(name: str, target: str, ref: str, rules: List[str]) -> Dict[str, Any
         "enforcement": "active",
         "conditions": {"ref_name": {"include": [ref], "exclude": []}},
         "rules": [{"type": rule} for rule in rules],
+        # Nobody may bypass it. A PUT with this list also removes entries added by hand.
+        "bypass_actors": [],
     }
 
 
 def same_ruleset(current: Dict[str, Any], wanted: Dict[str, Any]) -> bool:
     def key(value: Dict[str, Any]):
-        include = value.get("conditions", {}).get("ref_name", {}).get("include", [])
-        rules = [rule["type"] for rule in value.get("rules", [])]
-        return value.get("target"), value.get("enforcement"), sorted(include), sorted(rules)
+        refs = value.get("conditions", {}).get("ref_name", {})
+        return (
+            value.get("target"),
+            value.get("enforcement"),
+            sorted(refs.get("include", [])),
+            sorted(refs.get("exclude", [])),
+            sorted(rule["type"] for rule in value.get("rules", [])),
+            # Any bypass weakens the ruleset, so a list that is not empty is a difference.
+            bool(value.get("bypass_actors")),
+        )
 
     return key(current) == key(wanted)
 
@@ -284,7 +295,7 @@ class GitLab(Forge):
         )
 
     def plan(self) -> Plan:
-        plan = Plan(self.protect_branch())
+        plan = self.protect_branch()
         plan.add(self.protect_release_tags())
         if self.is_primary:
             # As on GitHub: the primary's variables and tokens are not the script's.
@@ -303,9 +314,10 @@ class GitLab(Forge):
         )
         return plan
 
-    def protect_branch(self) -> List[Change]:
+    def protect_branch(self) -> Plan:
         path = f"/protected_branches/{quote(self.branch, safe='')}"
-        if self.api(path) is None:
+        current = self.api(path)
+        if current is None:
             body = {
                 "name": self.branch,
                 "push_access_level": self.maintainer,
@@ -313,10 +325,27 @@ class GitLab(Forge):
                 "allow_force_push": False,
             }
             description = f"Protect '{self.branch}' against force-pushes"
-            return [self.change(description, "/protected_branches", "POST", body)]
-        return self.set_fields(
-            path, "PATCH", {"allow_force_push": False}, f"Stop force-pushes to '{self.branch}'"
-        )
+            return Plan([self.change(description, "/protected_branches", "POST", body)])
+        plan = Plan()
+        if current.get("allow_force_push") is not False:
+            plan.changes.append(
+                self.change(
+                    f"Stop force-pushes to '{self.branch}'",
+                    path,
+                    "PATCH",
+                    {"allow_force_push": False},
+                )
+            )
+        # 0 is "No one", which is stricter than Maintainers. A user or group entry has no level.
+        allowed = {0, self.maintainer}
+        for kind in ("push", "merge"):
+            levels = [
+                level.get("access_level") for level in current.get(f"{kind}_access_levels", [])
+            ]
+            if any(level not in allowed for level in levels):
+                # Changing who may push needs the IDs of the entries to remove. The operator decides.
+                plan.reports.append(f"GitLab: more than Maintainers may {kind} to '{self.branch}'")
+        return plan
 
     def protect_release_tags(self) -> Plan:
         if not self.api(f"/repository/tags?search={quote('^' + RELEASE_TAG_PREFIX)}"):
