@@ -96,9 +96,15 @@ git whoami     # current git identity
 | `stripMetaDataFromVideo <files>` | Remove metadata, **replaces the original** | ffmpeg |
 | `sortDownloads` | Sort `~/Downloads` into folders by file type | |
 | `branchUpdate` | Stash, pull with rebase, unstash | git |
-| `repoUpsert [name]` | Create a repo on GitHub and GitLab, and push to both | gh, glab |
+| `repoUpsert [name]` | Set up a repo on its primary forge and a warm copy on the other, with the default settings | gh, glab |
 
 The `convertTo*` scripts keep the original unless you pass `-rm`, and never overwrite another file.
+
+`repoUpsert` shows what differs from the defaults and asks before it changes anything. A second run
+changes only what differs, and `--check` reports that without changing anything. GitHub is the default
+primary. Use `--primary gitlab` for a repo whose primary is on GitLab, and `--push-both` to push to the
+warm copy too. The script never reads or changes the primary's Environments, secrets or variables. On
+a warm copy, it reports them and deletes nothing.
 
 ## Removal
 

@@ -1,379 +1,541 @@
 #!/usr/bin/env python3
+"""
+Sets up a repository on GitHub and GitLab: the primary, a warm copy on the other forge, the default
+settings on both, and the local git remote. It then stops. A second run changes only what differs
+from the defaults, and --check reports that without changing anything.
+"""
 
 import argparse
+import json
+import re
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import quote
 
-
-GITHUB_HOST = "github.com"
-GITLAB_HOST = "gitlab.com"
 USERNAME = "weirdion"
+# Also keeps a name from changing the API path ("../") or from being read as a CLI option ("-").
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+BRANCH_RULESET = "main cannot be rewritten or deleted"
+TAG_RULESET = "Release tags cannot change"
+RELEASE_TAG_PREFIX = "v"
+
+
+@dataclass
+class Change:
+    """One step of the plan: what it changes, and how."""
+
+    target: str
+    description: str
+    apply: Callable[[], Any]
+
+
+@dataclass
+class Plan:
+    changes: List[Change] = field(default_factory=list)
+    # Differences that the script reports and never changes. The operator decides.
+    reports: List[str] = field(default_factory=list)
+
+    def add(self, other: "Plan") -> None:
+        self.changes += other.changes
+        self.reports += other.reports
+
+
+def run(command: List[str], cwd: Optional[Path] = None, stdin: Optional[str] = None):
+    return subprocess.run(command, cwd=cwd, input=stdin, text=True, capture_output=True)
+
+
+def check_run(command: List[str], cwd: Optional[Path] = None) -> None:
+    result = run(command, cwd)
+    if result.returncode != 0:
+        raise RuntimeError(f"{' '.join(command[:3])} failed: {result.stderr.strip()}")
+
+
+def differences(state: Dict[str, Any], wanted: Dict[str, Any]) -> Dict[str, Any]:
+    return {key: value for key, value in wanted.items() if state.get(key) != value}
+
+
+class Forge:
+    """One repository on one forge, reached through the forge's CLI and its login."""
+
+    label = ""
+    host = ""
+    cli = ""
+    # The CLI's error text for a missing resource. Not a bare "404", which a repo name can contain.
+    not_found = re.compile(r"HTTP 404|404 Not Found")
+
+    def __init__(self, slug: str, is_primary: bool, branch: str, primary_web_url: str):
+        self.slug = slug
+        self.is_primary = is_primary
+        self.branch = branch
+        self.primary_web_url = primary_web_url
+
+    @property
+    def base(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def ssh_url(self) -> str:
+        return f"git@{self.host}:{self.slug}.git"
+
+    @property
+    def role(self) -> str:
+        return "primary" if self.is_primary else "warm copy"
+
+    def api(self, path: str = "", method: str = "GET", body: Optional[Dict] = None) -> Any:
+        """Calls the repository's API at base + path. Returns None if it does not exist."""
+        command = [self.cli, "api", "--method", method, self.base + path]
+        stdin = None
+        if body is not None:
+            command += ["--input", "-"]
+            stdin = json.dumps(body)
+        result = run(command, stdin=stdin)
+        if result.returncode != 0:
+            if self.not_found.search(result.stderr):
+                return None
+            raise RuntimeError(f"{method} {self.base + path}: {result.stderr.strip()}")
+        # Some calls answer 204 with no body.
+        return json.loads(result.stdout) if result.stdout.strip() else {}
+
+    def change(self, description: str, path: str, method: str, body=None) -> Change:
+        return Change(self.label, description, lambda: self.api(path, method, body))
+
+    def set_fields(
+        self, path: str, method: str, wanted: Dict[str, Any], description: str = ""
+    ) -> List[Change]:
+        """One change for the fields at path that differ from wanted, or none."""
+        differ = differences(self.api(path) or {}, wanted)
+        if not differ:
+            return []
+        description = description or f"Set {', '.join(sorted(differ))}"
+        return [self.change(description, path, method, differ)]
+
+    def count_reports(self, paths: Dict[str, str]) -> List[str]:
+        reports = []
+        for kind, path in paths.items():
+            value = self.api(path) or {}
+            count = len(value) if isinstance(value, list) else value.get("total_count", 0)
+            if count:
+                reports.append(f"{self.label}: the warm copy has {count} {kind}")
+        return reports
+
+    def visibility(self) -> Optional[str]:
+        """None if the repository does not exist. Any other error raises, so that a failed login
+        or network is never read as a missing repository."""
+        state = self.api()
+        return None if state is None else state.get("visibility", "")
+
+    def create(self, visibility: str) -> None:
+        raise NotImplementedError
+
+    def plan(self) -> Plan:
+        """The changes that bring an existing repository to the defaults."""
+        raise NotImplementedError
+
+    def warm_copy_description(self) -> str:
+        return f"Warm copy of {self.primary_web_url}"
+
+
+def ruleset(name: str, target: str, ref: str, rules: List[str]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "target": target,
+        "enforcement": "active",
+        "conditions": {"ref_name": {"include": [ref], "exclude": []}},
+        "rules": [{"type": rule} for rule in rules],
+    }
+
+
+def same_ruleset(current: Dict[str, Any], wanted: Dict[str, Any]) -> bool:
+    def key(value: Dict[str, Any]):
+        include = value.get("conditions", {}).get("ref_name", {}).get("include", [])
+        rules = [rule["type"] for rule in value.get("rules", [])]
+        return value.get("target"), value.get("enforcement"), sorted(include), sorted(rules)
+
+    return key(current) == key(wanted)
+
+
+class GitHub(Forge):
+    label = "GitHub"
+    host = "github.com"
+    cli = "gh"
+
+    @property
+    def base(self) -> str:
+        return f"repos/{self.slug}"
+
+    def create(self, visibility: str) -> None:
+        check_run(["gh", "repo", "create", self.slug, f"--{visibility}"])
+
+    def plan(self) -> Plan:
+        wanted = {"has_wiki": False, "has_projects": False, "delete_branch_on_merge": True}
+        if not self.is_primary:
+            wanted["description"] = self.warm_copy_description()
+        changes = self.set_fields("", "PATCH", wanted)
+        changes += self.secret_scanning()
+        changes += self.set_fields(
+            "/actions/permissions/workflow",
+            "PUT",
+            {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False},
+            "Make the Actions token read-only",
+        )
+        changes += self.rulesets()
+
+        alerts_on = self.api("/vulnerability-alerts") is not None
+        if self.is_primary:
+            if not alerts_on:
+                changes.append(
+                    self.change("Turn on Dependabot alerts", "/vulnerability-alerts", "PUT")
+                )
+            if not (self.api("/automated-security-fixes") or {}).get("enabled"):
+                changes.append(
+                    self.change(
+                        "Turn on Dependabot security updates", "/automated-security-fixes", "PUT"
+                    )
+                )
+            # The primary's Environments, secrets and variables belong to whatever deploys it. The
+            # script never reads or changes them.
+            return Plan(changes)
+
+        changes += self.set_fields(
+            "/actions/permissions", "PUT", {"enabled": False}, "Turn off Actions"
+        )
+        if alerts_on:
+            changes.append(
+                self.change("Turn off Dependabot alerts", "/vulnerability-alerts", "DELETE")
+            )
+        reports = self.count_reports(
+            {
+                "secrets": "/actions/secrets",
+                "variables": "/actions/variables",
+                "deploy keys": "/keys",
+                "Environments": "/environments",
+            }
+        )
+        return Plan(changes, reports)
+
+    def secret_scanning(self) -> List[Change]:
+        """GitHub offers these only for public repos on a personal account."""
+        state = self.api() or {}
+        if state.get("visibility") != "public":
+            return []
+        analysis = state.get("security_and_analysis") or {}
+        off = [
+            feature
+            for feature in ("secret_scanning", "secret_scanning_push_protection")
+            if (analysis.get(feature) or {}).get("status") != "enabled"
+        ]
+        if not off:
+            return []
+        body = {"security_and_analysis": {feature: {"status": "enabled"} for feature in off}}
+        return [self.change(f"Turn on {', '.join(off)}", "", "PATCH", body)]
+
+    def rulesets(self) -> List[Change]:
+        wanted = [
+            ruleset(
+                BRANCH_RULESET,
+                "branch",
+                f"refs/heads/{self.branch}",
+                ["deletion", "non_fast_forward"],
+            )
+        ]
+        if self.api(f"/git/matching-refs/tags/{RELEASE_TAG_PREFIX}"):
+            wanted.append(
+                ruleset(
+                    TAG_RULESET, "tag", f"refs/tags/{RELEASE_TAG_PREFIX}*", ["deletion", "update"]
+                )
+            )
+        existing = {item["name"]: item for item in self.api("/rulesets") or []}
+        changes = []
+        for body in wanted:
+            current = existing.get(body["name"])
+            if current is None:
+                changes.append(
+                    self.change(f"Add the ruleset '{body['name']}'", "/rulesets", "POST", body)
+                )
+            elif not same_ruleset(self.api(f"/rulesets/{current['id']}") or {}, body):
+                path = f"/rulesets/{current['id']}"
+                changes.append(
+                    self.change(f"Reset the ruleset '{body['name']}'", path, "PUT", body)
+                )
+        return changes
+
+
+class GitLab(Forge):
+    label = "GitLab"
+    host = "gitlab.com"
+    cli = "glab"
+    maintainer = 40  # GitLab's access level for Maintainers.
+
+    @property
+    def base(self) -> str:
+        return f"projects/{quote(self.slug, safe='')}"
+
+    def create(self, visibility: str) -> None:
+        check_run(
+            [
+                *("glab", "repo", "create", self.slug, f"--{visibility}"),
+                *("--defaultBranch", self.branch, "--skipGitInit"),
+            ]
+        )
+
+    def plan(self) -> Plan:
+        plan = Plan(self.protect_branch())
+        plan.add(self.protect_release_tags())
+        if self.is_primary:
+            # As on GitHub: the primary's variables and tokens are not the script's.
+            return plan
+        plan.changes += self.set_fields(
+            "",
+            "PUT",
+            {"builds_access_level": "disabled", "description": self.warm_copy_description()},
+        )
+        plan.reports += self.count_reports(
+            {
+                "CI/CD variables": "/variables",
+                "deploy keys": "/deploy_keys",
+                "access tokens": "/access_tokens",
+            }
+        )
+        return plan
+
+    def protect_branch(self) -> List[Change]:
+        path = f"/protected_branches/{quote(self.branch, safe='')}"
+        if self.api(path) is None:
+            body = {
+                "name": self.branch,
+                "push_access_level": self.maintainer,
+                "merge_access_level": self.maintainer,
+                "allow_force_push": False,
+            }
+            description = f"Protect '{self.branch}' against force-pushes"
+            return [self.change(description, "/protected_branches", "POST", body)]
+        return self.set_fields(
+            path, "PATCH", {"allow_force_push": False}, f"Stop force-pushes to '{self.branch}'"
+        )
+
+    def protect_release_tags(self) -> Plan:
+        if not self.api(f"/repository/tags?search={quote('^' + RELEASE_TAG_PREFIX)}"):
+            return Plan()
+        name = f"{RELEASE_TAG_PREFIX}*"
+        current = self.api(f"/protected_tags/{quote(name, safe='')}")
+        if current is None:
+            body = {"name": name, "create_access_level": self.maintainer}
+            return Plan([self.change("Protect the release tags", "/protected_tags", "POST", body)])
+        levels = [level.get("access_level") for level in current.get("create_access_levels", [])]
+        if levels != [self.maintainer]:
+            # GitLab cannot update a protected tag. Replacing it would leave the tags unprotected
+            # for a moment, so the operator decides.
+            return Plan(reports=[f"GitLab: '{name}' can be created by more than Maintainers"])
+        return Plan()
+
+
+FORGES = {"github": GitHub, "gitlab": GitLab}
+
+
+def git_values(repo_path: Path, key: str) -> List[str]:
+    # Outside a repository, git would read the global configuration instead.
+    if not (repo_path / ".git").exists():
+        return []
+    result = run(["git", "config", "--get-all", key], cwd=repo_path)
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def remote_plan(
+    repo_path: Path, remote: str, branch: str, fetch_url: str, push_urls: List[str]
+) -> Plan:
+    """Fetch from the primary. Push to the primary, and with --push-both also to the copy."""
+    plan = Plan()
+    if not (repo_path / ".git").exists():
+
+        def init() -> None:
+            check_run(["git", "init", "--quiet"], cwd=repo_path)
+            check_run(["git", "symbolic-ref", "HEAD", f"refs/heads/{branch}"], cwd=repo_path)
+
+        plan.changes.append(Change("git", f"Initialize a repository in {repo_path}", init))
+
+    current_fetch = git_values(repo_path, f"remote.{remote}.url")
+    if current_fetch != [fetch_url]:
+        command = ["git", "remote", "set-url" if current_fetch else "add", remote, fetch_url]
+        plan.changes.append(
+            Change(
+                "git", f"Fetch '{remote}' from {fetch_url}", lambda: check_run(command, repo_path)
+            )
+        )
+
+    # Without a push URL, git pushes to the fetch URL, which is the primary.
+    current_push = git_values(repo_path, f"remote.{remote}.pushurl") or [fetch_url]
+    if current_push != push_urls:
+
+        def set_push() -> None:
+            run(["git", "config", "--unset-all", f"remote.{remote}.pushurl"], cwd=repo_path)
+            if push_urls != [fetch_url]:
+                for url in push_urls:
+                    check_run(
+                        ["git", "remote", "set-url", "--add", "--push", remote, url], repo_path
+                    )
+
+        plan.changes.append(Change("git", f"Push '{remote}' to {', '.join(push_urls)}", set_push))
+    return plan
+
+
+def creation(forge: Forge, visibility: str) -> Change:
+    def create() -> None:
+        forge.create(visibility)
+        for step in forge.plan().changes:
+            step.apply()
+
+    description = f"Create {forge.slug} ({visibility}, {forge.role}) with the default settings"
+    return Change(forge.label, description, create)
+
+
+def build_plan(args: argparse.Namespace, repo_path: Path) -> Plan:
+    slug = f"{args.namespace}/{args.name or repo_path.name}"
+    names = [args.primary] + (
+        [name for name in FORGES if name != args.primary] if args.warm_copy else []
+    )
+    primary_web_url = f"https://{FORGES[args.primary].host}/{slug}"
+    forges = [
+        FORGES[name](slug, name == args.primary, args.branch, primary_web_url) for name in names
+    ]
+
+    plan = Plan()
+    missing = []
+    visibilities: Dict[str, Optional[str]] = {}
+    for forge in forges:
+        try:
+            visibility = forge.visibility()
+            if visibility is None:
+                missing.append(forge)
+                continue
+            visibilities[forge.label] = visibility
+            plan.add(forge.plan())
+        except RuntimeError as error:
+            plan.reports.append(f"{forge.label}: could not read the repository: {error}")
+    if len(set(visibilities.values())) > 1:
+        found = ", ".join(f"{label} {value}" for label, value in visibilities.items())
+        plan.reports.append(f"Visibility differs: {found}")
+
+    # A new warm copy, or a new primary, gets the visibility of the repository that exists.
+    visibility = next((v for v in visibilities.values() if v), args.visibility)
+    plan.changes += [creation(forge, visibility) for forge in missing]
+
+    fetch_url = forges[0].ssh_url
+    push_urls = [forge.ssh_url for forge in forges] if args.push_both else [fetch_url]
+    plan.add(remote_plan(repo_path, args.remote, args.branch, fetch_url, push_urls))
+    return plan
+
+
+def apply(plan: Plan) -> int:
+    failed = 0
+    for step in plan.changes:
+        try:
+            step.apply()
+        except RuntimeError as error:
+            failed += 1
+            print(f"Failed: {step.target}: {step.description}: {error}", file=sys.stderr)
+    if failed:
+        print(f"{failed} change(s) failed. Run again to see what still differs.", file=sys.stderr)
+        return 1
+    print("Done.")
+    return 0
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Ensure a repository exists for the same namespace on GitHub and GitLab, "
-            "and configure the local git remote to push to both."
+            "Create or update a repository on its primary forge and a warm copy on the other, "
+            "apply the default settings to both, and configure the local git remote. Exits with 1 "
+            "if a change failed, or if something is left that only the operator can decide."
         )
     )
     parser.add_argument(
         "name",
         nargs="?",
-        help="Repository name without the namespace (default: current directory name)",
+        help="Repository name without the namespace (default: the directory name)",
     )
     parser.add_argument(
-        "--path",
-        default=".",
-        help="Path to the local repository directory (default: current directory)",
+        "--path", default=".", help="Local repository directory (default: current directory)"
+    )
+    parser.add_argument(
+        "--primary",
+        choices=sorted(FORGES),
+        default="github",
+        help="Forge that holds the primary (default: github)",
+    )
+    parser.add_argument(
+        "--no-warm-copy",
+        dest="warm_copy",
+        action="store_false",
+        help="Set up only the primary, and leave the other forge alone",
+    )
+    parser.add_argument(
+        "--push-both",
+        action="store_true",
+        help="Push to the warm copy too, for a repo whose CI runs there",
     )
     parser.add_argument(
         "-v",
         "--visibility",
         choices=["public", "private"],
         default="private",
-        help="Visibility for the repositories that will be created if missing",
+        help="Visibility of a new repository when neither forge has one (default: private)",
+    )
+    parser.add_argument("-b", "--branch", default="main", help="Default branch (default: main)")
+    parser.add_argument(
+        "-r", "--remote", default="origin", help="Git remote to configure (default: origin)"
     )
     parser.add_argument(
-        "-b",
-        "--branch",
-        default="main",
-        help="Default branch to set when creating new repositories",
+        "--namespace", default=USERNAME, help=f"Namespace on both forges (default: {USERNAME})"
     )
-    parser.add_argument(
-        "-r",
-        "--remote",
-        default="origin",
-        help="Git remote name to configure (default: origin)",
-    )
-    parser.add_argument(
-        "-f",
-        "--fetch-preference",
-        choices=["gh", "github", "gl", "gitlab"],
-        default="gitlab",
-        help=(
-            "Preferred remote host to use for the fetch URL when configuring the git remote "
-            "(default: gitlab)"
-        ),
-    )
-    parser.add_argument(
-        "--namespace",
-        default=USERNAME,
-        help="Namespace/username to use on both GitHub and GitLab (default: weirdion)",
-    )
-    parser.add_argument(
-        "-y",
-        "--yes",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("-y", "--yes", action="store_true", help="Skip the confirmation prompt")
+    mode.add_argument(
+        "--check",
         action="store_true",
-        help="Skip the confirmation prompt",
+        help="Report the differences and change nothing. Exits with 1 if there are any.",
     )
     return parser.parse_args()
 
 
-def ensure_cli_available(binary: str) -> None:
-    if shutil.which(binary) is None:
-        print(f"Required CLI '{binary}' is not available in PATH.", file=sys.stderr)
-        sys.exit(1)
-
-
-def run_command(
-    command: List[str], cwd: Optional[Path] = None, check: bool = True
-) -> subprocess.CompletedProcess:
-    result = subprocess.run(
-        command,
-        cwd=str(cwd) if cwd else None,
-        text=True,
-        capture_output=True,
-    )
-    if check and result.returncode != 0:
-        raise subprocess.CalledProcessError(
-            result.returncode,
-            command,
-            output=result.stdout,
-            stderr=result.stderr,
-        )
-    return result
-
-
-def resolve_fetch_preference(preference: str, github_url: str, gitlab_url: str) -> tuple[str, str]:
-    normalized = preference.lower()
-    if normalized in {"gl", "gitlab"}:
-        return gitlab_url, "GitLab"
-    return github_url, "GitHub"
-
-
-def confirm_plan(
-    *,
-    repo_name: str,
-    repo_path: Path,
-    namespace: str,
-    visibility: str,
-    branch: str,
-    remote: str,
-    github_url: str,
-    gitlab_url: str,
-    fetch_target_label: str,
-    fetch_target_url: str,
-    github_exists: bool,
-    gitlab_exists: bool,
-    local_git_exists: bool,
-    remote_status: dict,
-    actions: List[str],
-    skip_prompt: bool,
-) -> bool:
-    print("Planned configuration:")
-    print(f"  Local directory : {repo_path}")
-    print(f"  Git repo exists : {'yes' if local_git_exists else 'no'}")
-    print(f"  Git remote name : {remote}")
-    print(f"  Namespace       : {namespace}")
-    print(f"  Repository name : {repo_name}")
-    print(f"  Fetch target    : {fetch_target_label} ({fetch_target_url})")
-    print(f"  GitHub target   : {github_url} ({'exists' if github_exists else 'will create'})")
-    if not github_exists:
-        print(f"    - Visibility  : {visibility}")
-        print(f"    - Default br. : {branch}")
-    print(f"  GitLab target   : {gitlab_url} ({'exists' if gitlab_exists else 'will create'})")
-    if not gitlab_exists:
-        print(f"    - Visibility  : {visibility}")
-        print(f"    - Default br. : {branch}")
-
-    if not remote_status["inspectable"]:
-        print(f"  Remote '{remote}' : unavailable (git repository not initialized)")
-    else:
-        if not remote_status["remote_defined"]:
-            print(f"  Remote '{remote}' : missing (will be added)")
-        else:
-            fetch_state = "matches target" if remote_status["fetch_matches"] else "differs"
-            current_fetch = remote_status.get("fetch_url") or "<none>"
-            print(f"  Remote '{remote}' : present (fetch {fetch_state}, current: {current_fetch})")
-            print(
-                f"    - Push target GitHub : {'yes' if remote_status['has_github_push'] else 'no'}"
-            )
-            print(
-                f"    - Push target GitLab  : {'yes' if remote_status['has_gitlab_push'] else 'no'}"
-            )
-
-    if actions:
-        print("Pending actions:")
-        for action in actions:
-            print(f"  - {action}")
-    else:
-        print("Pending actions: none")
-        return False
-
-    if skip_prompt:
-        return True
-    answer = input("Proceed with these changes? [y/N]: ").strip().lower()
-    if answer not in {"y", "yes"}:
-        print("Aborting without making any changes.")
-        sys.exit(0)
-    return True
-
-
-def ensure_local_repo(repo_path: Path, branch: str) -> None:
-    if not (repo_path / ".git").exists():
-        print("Initializing new git repository.")
-        run_command(["git", "init"], cwd=repo_path)
-        run_command(["git", "symbolic-ref", "HEAD", f"refs/heads/{branch}"], cwd=repo_path)
-
-
-def github_repo_exists(slug: str) -> bool:
-    result = run_command(["gh", "repo", "view", slug], check=False)
-    return result.returncode == 0
-
-
-def gitlab_repo_exists(slug: str) -> bool:
-    result = run_command(["glab", "repo", "view", slug, "--output", "json"], check=False)
-    return result.returncode == 0
-
-
-def ensure_github_repo(slug: str, visibility: str, exists: Optional[bool] = None) -> None:
-    repo_exists = github_repo_exists(slug) if exists is None else exists
-    if repo_exists:
-        print(f"GitHub repository {slug} already exists.")
-        return
-    print(f"Creating GitHub repository {slug}.")
-    visibility_flag = "--private" if visibility == "private" else "--public"
-    run_command(["gh", "repo", "create", slug, visibility_flag])
-
-
-def ensure_gitlab_repo(
-    slug: str, visibility: str, branch: str, exists: Optional[bool] = None
-) -> None:
-    repo_exists = gitlab_repo_exists(slug) if exists is None else exists
-    if repo_exists:
-        print(f"GitLab repository {slug} already exists.")
-        return
-    print(f"Creating GitLab repository {slug}.")
-    visibility_flag = "-p" if visibility == "private" else "-P"
-    run_command(
-        [
-            "glab",
-            "repo",
-            "create",
-            slug,
-            visibility_flag,
-            "--defaultBranch",
-            branch,
-            "--skipGitInit",
-        ]
-    )
-
-
-def get_push_urls(repo_path: Path, remote: str) -> List[str]:
-    # Not "git remote get-url --push": without a pushurl it returns the fetch URL. The first
-    # pushurl that is added then replaces that fallback, and the fetch host gets no more pushes.
-    result = run_command(
-        ["git", "config", "--get-all", f"remote.{remote}.pushurl"],
-        cwd=repo_path,
-        check=False,
-    )
-    if result.returncode != 0:
-        return []
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
-
-
-def inspect_remote_state(
-    repo_path: Path,
-    remote: str,
-    github_url: str,
-    gitlab_url: str,
-    has_git_repo: bool,
-    expected_fetch_url: str,
-) -> dict:
-    state = {
-        "inspectable": has_git_repo,
-        "remote_defined": False,
-        "fetch_matches": False,
-        "has_github_push": False,
-        "has_gitlab_push": False,
-        "fetch_url": None,
-        "expected_fetch_url": expected_fetch_url,
-    }
-    if not has_git_repo:
-        return state
-
-    fetch_result = run_command(
-        ["git", "remote", "get-url", remote],
-        cwd=repo_path,
-        check=False,
-    )
-    if fetch_result.returncode == 0:
-        state["remote_defined"] = True
-        current_fetch_url = fetch_result.stdout.strip()
-        state["fetch_url"] = current_fetch_url
-        state["fetch_matches"] = current_fetch_url == expected_fetch_url
-
-    push_urls = get_push_urls(repo_path, remote)
-    state["has_github_push"] = github_url in push_urls
-    state["has_gitlab_push"] = gitlab_url in push_urls
-    return state
-
-
-def ensure_remote_configuration(
-    repo_path: Path,
-    remote: str,
-    github_url: str,
-    gitlab_url: str,
-    fetch_url: str,
-) -> None:
-    result = run_command(["git", "remote"], cwd=repo_path, check=False)
-    remotes = {line.strip() for line in result.stdout.splitlines() if line.strip()}
-    if remote not in remotes:
-        print(f"Adding git remote '{remote}' with fetch URL {fetch_url}.")
-        run_command(["git", "remote", "add", remote, fetch_url], cwd=repo_path)
-    else:
-        if fetch_url:
-            print(f"Setting fetch URL for remote '{remote}' to {fetch_url}.")
-            run_command(["git", "remote", "set-url", remote, fetch_url], cwd=repo_path)
-
-    existing_push_urls = get_push_urls(repo_path, remote)
-    # The fetch host is the primary, so it comes first.
-    for url in sorted((github_url, gitlab_url), key=lambda url: url != fetch_url):
-        if url not in existing_push_urls:
-            print(f"Adding push URL {url} to remote '{remote}'.")
-            run_command(["git", "remote", "set-url", "--add", "--push", remote, url], cwd=repo_path)
-
-
-def main() -> None:
+def main() -> int:
     args = parse_args()
     repo_path = Path(args.path).expanduser().resolve()
-    if not repo_path.exists():
+    if not repo_path.is_dir():
         print(f"Local path '{repo_path}' does not exist.", file=sys.stderr)
-        sys.exit(1)
-
-    repo_name = args.name or repo_path.name
-    namespace = args.namespace
-
-    slug = f"{namespace}/{repo_name}"
-    github_url = f"git@{GITHUB_HOST}:{slug}.git"
-    gitlab_url = f"git@{GITLAB_HOST}:{slug}.git"
-    fetch_url, fetch_label = resolve_fetch_preference(args.fetch_preference, github_url, gitlab_url)
-
+        return 1
+    for value in (args.namespace, args.name or repo_path.name):
+        if not SAFE_NAME.match(value):
+            print(f"'{value}' is not a valid repository or namespace name.", file=sys.stderr)
+            return 1
     for binary in ("git", "gh", "glab"):
-        ensure_cli_available(binary)
+        if shutil.which(binary) is None:
+            print(f"Required CLI '{binary}' is not on PATH.", file=sys.stderr)
+            return 1
 
-    github_exists = github_repo_exists(slug)
-    gitlab_exists = gitlab_repo_exists(slug)
-    local_git_exists = (repo_path / ".git").exists()
-    remote_status = inspect_remote_state(
-        repo_path, args.remote, github_url, gitlab_url, local_git_exists, fetch_url
-    )
-
-    actions: List[str] = []
-    if not local_git_exists:
-        actions.append(
-            f"Initialize git repository in {repo_path} with default branch '{args.branch}'"
-        )
-    if not github_exists:
-        actions.append(f"Create GitHub repository {slug} ({args.visibility})")
-    if not gitlab_exists:
-        actions.append(f"Create GitLab repository {slug} ({args.visibility})")
-
-    if not remote_status["remote_defined"]:
-        actions.append(
-            f"Add remote '{args.remote}' pointing to {fetch_label} and configure pushes to both hosts"
-        )
-    else:
-        if not remote_status["fetch_matches"]:
-            actions.append(f"Set fetch URL for remote '{args.remote}' to {fetch_label}")
-        if not remote_status["has_github_push"]:
-            actions.append(f"Ensure remote '{args.remote}' pushes to GitHub")
-        if not remote_status["has_gitlab_push"]:
-            actions.append(f"Ensure remote '{args.remote}' pushes to GitLab")
-
-    should_continue = confirm_plan(
-        repo_name=repo_name,
-        repo_path=repo_path,
-        namespace=namespace,
-        visibility=args.visibility,
-        branch=args.branch,
-        remote=args.remote,
-        github_url=github_url,
-        gitlab_url=gitlab_url,
-        fetch_target_label=fetch_label,
-        fetch_target_url=fetch_url,
-        github_exists=github_exists,
-        gitlab_exists=gitlab_exists,
-        local_git_exists=local_git_exists,
-        remote_status=remote_status,
-        actions=actions,
-        skip_prompt=args.yes,
-    )
-
-    if not should_continue:
-        print("Everything already configured. Nothing to do.")
-        return
-
-    ensure_local_repo(repo_path, args.branch)
-    ensure_github_repo(slug, args.visibility, github_exists)
-    ensure_gitlab_repo(slug, args.visibility, args.branch, gitlab_exists)
-    ensure_remote_configuration(repo_path, args.remote, github_url, gitlab_url, fetch_url)
-    print("Repository configuration complete.")
+    plan = build_plan(args, repo_path)
+    if not plan.changes and not plan.reports:
+        print("Everything matches the defaults. Nothing to do.")
+        return 0
+    for step in plan.changes:
+        print(f"  - {step.target}: {step.description}")
+    if plan.reports:
+        print("Reported only. The script never changes or deletes these:")
+        for line in plan.reports:
+            print(f"  - {line}")
+    if args.check or not plan.changes:
+        return 1
+    if not args.yes:
+        answer = input("Make these changes? [y/N]: ").strip().lower()
+        if answer not in {"y", "yes"}:
+            print("Changed nothing.")
+            return 0
+    return apply(plan) or (1 if plan.reports else 0)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
